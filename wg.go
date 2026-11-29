@@ -98,7 +98,7 @@ func WGUAPI(acc *Account, endpoint string) (string, error) {
 		return "", fmt.Errorf("PublicKey: %w", err)
 	}
 	return "private_key=" + priv + "\npublic_key=" + pub + "\nendpoint=" + endpoint +
-		"\npersistent_keepalive_interval=25\nallowed_ip=0.0.0.0/0\nallowed_ip=::/0\n", nil
+		"\npersistent_keepalive_interval=" + strconv.Itoa(wgKeepalive()) + "\nallowed_ip=0.0.0.0/0\nallowed_ip=::/0\n", nil
 }
 
 func withMask(a string, bits int) string {
@@ -476,4 +476,27 @@ func Interleave(a, b []Strategy, chunk int) []Strategy {
 		b = b[n:]
 	}
 	return out
+}
+
+// Keepalive WireGuard: на сотовой сети операторы рвут простаивающие потоки (медиана жизни потока ~4,5 мин),
+// поэтому там пакет «я жив» уходит чаще. Значение задаёт мобильная обёртка по типу сети.
+var (
+	wgKMu          sync.Mutex
+	wgKeepaliveSec = 25
+)
+
+// SetWGKeepalive задаёт интервал keepalive (секунды); вне 5..60 возвращается значение по умолчанию.
+func SetWGKeepalive(sec int) {
+	if sec < 5 || sec > 60 {
+		sec = 25
+	}
+	wgKMu.Lock()
+	wgKeepaliveSec = sec
+	wgKMu.Unlock()
+}
+
+func wgKeepalive() int {
+	wgKMu.Lock()
+	defer wgKMu.Unlock()
+	return wgKeepaliveSec
 }

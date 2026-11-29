@@ -336,7 +336,7 @@ func (m *Memory) Rank(net string, all []Strategy) []Strategy {
 			return m.priorLocked(net, s.ID) + m.svcBonusLocked(net, s.ID) + adj
 		}
 		rate := float64(st.OK+1) / float64(st.OK+st.Fail+2)
-		pen := math.Min(st.EWMAms/5000, 0.3)
+		pen := math.Min(st.EWMAms/2500, 0.45) // быстрые стратегии заметно выше медленных (МТС: wg ~190 мс против MASQUE ~450 мс)
 		bonus := 0.0
 		if time.Since(st.LastOK) < 24*time.Hour {
 			bonus = 0.1

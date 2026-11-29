@@ -1,6 +1,7 @@
 package hydra
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,4 +56,12 @@ func noteAliveIP(host string) {
 	delete(deadCnt, host)
 	delete(deadAt, host)
 	deadMu.Unlock()
+}
+
+// staleAfterFor: как давно рабочую стратегию пора перепроверять. На сотовой сети — втрое реже (трафик и батарея).
+func staleAfterFor(nk string) time.Duration {
+	if strings.HasPrefix(nk, "cell:") {
+		return 3 * staleAfter
+	}
+	return staleAfter
 }

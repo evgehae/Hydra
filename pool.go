@@ -117,7 +117,7 @@ func (e *Engine) pickTest(nk string, exclude map[string]bool, blocked map[string
 	haveStale := false
 	for _, s := range all {
 		ok, fail, lastOK, _, found := e.cfg.Mem.Stat(nk, s.ID)
-		if !found || !healthyStat(ok, fail) || !elig(s) || time.Since(lastOK) < staleAfter {
+		if !found || !healthyStat(ok, fail) || !elig(s) || time.Since(lastOK) < staleAfterFor(nk) {
 			continue
 		}
 		if !haveStale || lastOK.Before(staleAt) {
