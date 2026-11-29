@@ -135,9 +135,9 @@ object AiDns {
             listOf("181.215.40.49", "31.58.216.201"), "нестабильный"),
         Provider("dagami", "Dagami", "dns.dagami.ru", "https://dns.dagami.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("lunemi", "Lunemi", "lunemi.ru", "https://lunemi.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
-        Provider("magicdns", "MagicDNS", "dns.magicdns.ru", "https://dns.magicdns.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
-        Provider("magicinfo", "MagicInfo", "api.magicinfo.art", "https://api.magicinfo.art/dns-query", emptyList(), "найден пользователем, проверяется"),
-        Provider("bezshansov", "Bezshansov", "api.bezshansov.ru", "https://api.bezshansov.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
+        Provider("magicdns", "MagicDNS", "dns.magicdns.ru", "https://dns.magicdns.ru:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
+        Provider("magicinfo", "MagicInfo", "api.magicinfo.art", "https://api.magicinfo.art:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
+        Provider("bezshansov", "Bezshansov", "api.bezshansov.ru", "https://api.bezshansov.ru:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("webshift", "WebShift", "d.webshiftvpn.ru", "https://d.webshiftvpn.ru/dns-query", emptyList(),
             "новый, проверен 16.10"),
         Provider("nulls", "Null's Proxy (игры)", "dns.nullsproxy.com", "https://dns.nullsproxy.com/dns-query", emptyList(),
@@ -515,8 +515,12 @@ object AiDns {
     private val awsFirst = setOf(3, 13, 15, 16, 18, 34, 35, 44, 50, 52, 54, 98, 99)
     fun isAws(ip: String): Boolean = ip.substringBefore('.').toIntOrNull()?.let { it in awsFirst } ?: false
 
+    /** Адреса-«заглушки» Cloudflare: на них резолвер 1.1.1.1 (и DNS внутри туннеля) отдаёт 4pda.to и chatgpt.com, а дальше идёт страница 451. */
+    fun isStub(ip: String): Boolean = ip.startsWith("8.47.69.") || ip.startsWith("8.6.112.")
+
     private fun looksLikeProxy(ip: String, baseline: Set<String>, svcId: String = ""): Boolean {
         if (svcId == "supercell" && isAws(ip)) return false
+        if (svcId == "4pda" && isStub(ip)) return false
         if (ip in baseline) return false
         if (ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("127.") || ip == "0.0.0.0") return false
         if (ip.startsWith("172.")) {
@@ -847,7 +851,8 @@ object AiDns {
                 chk = httpsCheck(ip, svc.probeDomain, slow = true)
             }
             var loc: String? = null
-            if (proxy && chk == Check.OPEN && (svc.id == "chatgpt" || svc.id == "claude" || svc.id == "4pda")) loc = traceLoc(ip, svc.probeDomain)
+            // 4PDA: страну НЕ проверяем — проверка идёт напрямую (из РФ) и всегда видит RU; настоящие адреса Cloudflare пойдут через туннель
+            if (proxy && chk == Check.OPEN && (svc.id == "chatgpt" || svc.id == "claude")) loc = traceLoc(ip, svc.probeDomain)
             val ok = proxy && chk == Check.OPEN && loc != "RU"
             bypass[svc.id] = ok
             marks[svc.id] = when {
@@ -1067,8 +1072,8 @@ object AiDns {
                 provIds[svc.id] = pr.providerId
                 val all = LinkedHashSet<String>()
                 map.values.forEach { all.addAll(it) }
-                routes.addAll(all)
-                bySvc[svc.id] = all.toList()
+                // 4PDA: настоящие адреса Cloudflare должны идти ЧЕРЕЗ туннель (выход вне РФ), а не мимо него
+                if (svc.id != "4pda") { routes.addAll(all); bySvc[svc.id] = all.toList() }
                 info[svc.id] = p.title
                 sample[svc.id] = main.first()
                 done = true
