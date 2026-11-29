@@ -287,6 +287,9 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 	}
 	noteFail := func(v verdict) {
 		lastReason = v.o.reason
+		if ep := v.a.s.Params["endpoint"]; ep != "" && strings.Contains(v.o.reason, "ушло пакетов: 0") && strings.Contains(v.o.reason, "пришло из туннеля: 0") {
+			noteDeadIP(hostOnly(ep))
+		}
 		if v.o.coloBlocked != "" {
 			sawBlocked = true
 			if ep := v.a.s.Params["endpoint"]; ep != "" {

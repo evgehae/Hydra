@@ -362,6 +362,11 @@ func prefix24(host string) string {
 
 // blockedFor — до какого времени запрещён адрес: по нему самому или по его подсети /24.
 func blockedFor(blocked map[string]time.Time, host string) (time.Time, bool) {
+	if du, dead := deadIPUntil(host); dead {
+		if t, ok := blocked[host]; !ok || du.After(t) {
+			return du, true
+		}
+	}
 	t1, ok1 := blocked[host]
 	t2, ok2 := blocked[prefix24(host)]
 	switch {

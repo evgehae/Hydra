@@ -125,6 +125,7 @@ func (m *Memory) Save() error {
 	if m.path == "" {
 		return nil
 	}
+	m.pruneLocked()
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -407,4 +408,102 @@ func (m *Memory) KnownColo(nk, ep string) string {
 		return ""
 	}
 	return r.Colo
+}
+
+// pruneLocked ограничивает рост памяти: не больше 16 сетей, по 120 стратегий в сети, записи старше 45 дней и пустые
+// удаляются; «зал славы» и придуманные стратегии — по лимиту на сеть. Вызывать под m.mu.
+func (m *Memory) pruneLocked() {
+	now := time.Now()
+	old := 45 * 24 * time.Hour
+	lastOf := func(s *stat) time.Time {
+		if s.LastFail.After(s.LastOK) {
+			return s.LastFail
+		}
+		return s.LastOK
+	}
+	type netAct struct {
+		name string
+		at   time.Time
+	}
+	var acts []netAct
+	for name, st := range m.Nets {
+		var newest time.Time
+		for id, s := range st {
+			l := lastOf(s)
+			if s.OK+s.Fail == 0 || (!l.IsZero() && now.Sub(l) > old) {
+				delete(st, id)
+				continue
+			}
+			if l.After(newest) {
+				newest = l
+			}
+		}
+		if len(st) > 120 {
+			type kv struct {
+				id string
+				at time.Time
+				ok int
+			}
+			all := make([]kv, 0, len(st))
+			for id, s := range st {
+				all = append(all, kv{id, lastOf(s), s.OK})
+			}
+			sort.Slice(all, func(i, j int) bool {
+				if all[i].ok != all[j].ok {
+					return all[i].ok > all[j].ok
+				}
+				return all[i].at.After(all[j].at)
+			})
+			for _, x := range all[120:] {
+				delete(st, x.id)
+			}
+		}
+		if len(st) == 0 {
+			delete(m.Nets, name)
+			continue
+		}
+		acts = append(acts, netAct{name, newest})
+	}
+	if len(acts) > 16 {
+		sort.Slice(acts, func(i, j int) bool { return acts[i].at.After(acts[j].at) })
+		for _, a := range acts[16:] {
+			delete(m.Nets, a.name)
+		}
+	}
+	for k, s := range m.Svc {
+		l := lastOf(s)
+		if s.OK+s.Fail == 0 || (!l.IsZero() && now.Sub(l) > old) {
+			delete(m.Svc, k)
+		}
+	}
+	if len(m.Svc) > 3000 {
+		type kv struct {
+			k  string
+			at time.Time
+		}
+		all := make([]kv, 0, len(m.Svc))
+		for k, s := range m.Svc {
+			all = append(all, kv{k, lastOf(s)})
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
+		for _, x := range all[3000:] {
+			delete(m.Svc, x.k)
+		}
+	}
+	for k, g := range m.Gen {
+		if len(g) > 80 {
+			m.Gen[k] = append([]Strategy(nil), g[len(g)-80:]...)
+		}
+	}
+	for k, c := range m.EPColo {
+		if now.Sub(c.At) > 30*24*time.Hour {
+			delete(m.EPColo, k)
+		}
+	}
+	for k, h := range m.Hall {
+		if len(h) > 24 {
+			sort.Slice(h, func(i, j int) bool { return h[i].Last.After(h[j].Last) })
+			m.Hall[k] = h[:24]
+		}
+	}
 }

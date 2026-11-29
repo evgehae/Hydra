@@ -40,7 +40,7 @@ var jfile struct {
 	size int64
 }
 
-const jfileMax = 3 << 20
+const jfileMax = 1 << 20 // 1 МБ (+ .old): хватает на несколько часов, отчёт и приложение не раздуваются
 
 func jfileWrite(line string) {
 	jfile.mu.Lock()
