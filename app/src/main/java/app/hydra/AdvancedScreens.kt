@@ -124,6 +124,7 @@ fun AdvancedScreen(
     var ep by remember { mutableStateOf(prefs.customEndpoint) }
     var proto by remember { mutableStateOf(prefs.protocol) }
     var ytGate by remember { mutableStateOf(prefs.ytGate) }
+    var rotate by remember { mutableStateOf(prefs.rotate) }
     var channel by remember { mutableStateOf(prefs.channel) }
     var lang by remember { mutableStateOf(prefs.lang) }
     var updateRepo by remember { mutableStateOf(prefs.updateRepo.ifEmpty { UpdateChecker.DEFAULT_REPO }) }
@@ -213,6 +214,12 @@ fun AdvancedScreen(
             vpn.restartIfActive()
         }
         IpModeRow(prefs, vpn)
+        SettingSwitchRow("Плановая ротация пути",
+            "Раз в несколько минут Гидра переключается на заранее подготовленный резерв, пока оператор не оборвал поток. Если видео подвисает ровно раз в ~5 минут — выключи.", rotate) {
+            rotate = it
+            prefs.rotate = it
+            vpn.restartIfActive()
+        }
         SettingSwitchRow("Проверять YouTube после подключения",
             "Для Android ТВ, где Telegram нет: если YouTube не доходит, Гидра сама выберет другой путь. На ТВ включено по умолчанию, проверка Telegram — выключена.", ytGate) {
             ytGate = it

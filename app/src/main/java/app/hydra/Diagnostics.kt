@@ -159,10 +159,9 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
         .append(", customDns=").append(if (prefs.customDnsOn) prefs.customDns else "off")
         .append(", excludedRoutes=").append(prefs.excludedRoutes.split(',').size)
         .append(", splitOnlySelected=").append(prefs.splitOnlySelected).append(", splitApps=").append(prefs.splitApps.size).append('\n')
-    sb.append("selected apps: ").append(prefs.splitApps.sorted().joinToString(", ").ifEmpty { "—" }).append('\n')
+    sb.append("selected apps: ").append(prefs.splitApps.sorted().joinToString(", ").ifEmpty { "—" }.take(400)).append('\n')
     sb.append("обход ИИ: ").append(if (prefs.aiDnsEnabled) "вкл, карта: " + AiDns.mappingText(ctx) + ", автопоиск=" + AiDns.autoOn(ctx) + ", статус: " + AiDns.lastHealth.text else "выкл").append('\n')
-    AiDns.snapshotText(ctx).let { snap -> if (snap.isNotBlank()) sb.append("--- DNS-снимок (4PDA, игры, ИИ: кто что отвечает) ---\n").append(snap) }
-    sb.append("telegram selected: ").append(prefs.splitApps.any { it.contains("telegram", true) }).append('\n')
+    AiDns.snapshotText(ctx).let { snap -> if (snap.isNotBlank()) sb.append("--- DNS-снимок (кто что отвечает) ---\n").append(snap.lines().take(16).joinToString("\n")).append('\n') }
     val jr = try { mobile.Mobile.getJournalFull(4000) } catch (t: Throwable) { try { mobile.Mobile.getJournal(1500) } catch (t2: Throwable) { "" } }
     run {
         val lines = jr.lines()
@@ -177,6 +176,8 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
         sb.append("автопоиск обхода ИИ (🤖): ").append(cnt("🤖")).append('\n')
         lines.filter { it.contains("🔀") || it.contains("👤") }.takeLast(8).forEach { sb.append("  ").append(it.take(160)).append('\n') }
     }
+    // рабочие стратегии по сетям (то, что раньше уходило отдельной кнопкой «Поделиться опытом»)
+    try { Priors.export().let { if (it.isNotBlank()) sb.append("\n--- опыт сети (priors) ---\n").append(it.take(6000)).append('\n') } } catch (_: Throwable) {}
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
     sb.append("\n--- система ---\n")

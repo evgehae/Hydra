@@ -176,7 +176,6 @@ class HydraVpnService : VpnService() {
     /** Раз в 3 секунды: обновляет уведомление и, если ядро остановилось, а VPN нужен, поднимает заново. */
     private val statusUpdater = object : Runnable {
         override fun run() {
-            try { Telemetry.maybeSend(this@HydraVpnService) } catch (_: Throwable) {}
             try {
                 val raw = mobile.Mobile.engineStatus()
                 val p = raw.split("|")
@@ -356,6 +355,7 @@ class HydraVpnService : VpnService() {
             Priors.load(this)
             mobile.Mobile.setServiceGate(prefs.tgGate)
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
+            mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setWGJunk(prefs.wgJc.toLong(), prefs.wgJmin.toLong(), prefs.wgJmax.toLong()) } catch (t: Throwable) { }
             try { mobile.Mobile.setUpTimeoutMs(prefs.handshakeTimeoutMs.toLong()) } catch (t: Throwable) { }
             try { mobile.Mobile.setStabilityMode(prefs.stabilityMode || prefs.tvProfile) } catch (t: Throwable) { }

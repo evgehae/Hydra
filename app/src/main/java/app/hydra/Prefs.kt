@@ -39,7 +39,7 @@ class Prefs(ctx: Context) {
 
     /** Если не пусто — разрешены только эти дата-центры. */
     var allowColos: String
-        get() = sp.getString("colo_allow", "") ?: ""
+        get() = sp.getString("colo_allow", null) ?: (if (isTv) "HEL,FRA,AMS,ARN" else "")   // на ТВ по умолчанию «ДЦ Европа»
         set(v) { sp.edit().putString("colo_allow", v).apply() }
 
     /** Канал связи с Cloudflare: "auto" или "cell" (принудительно мобильная сеть). */
@@ -49,7 +49,7 @@ class Prefs(ctx: Context) {
 
     /** Если все адреса ведут в запрещённый дата-центр — подключиться всё равно. */
     var fallbackAny: Boolean
-        get() = sp.getBoolean("fallback_any", false)
+        get() = sp.getBoolean("fallback_any", isTv)   // на ТВ, если нужного ДЦ нет — подключаться всё равно
         set(v) { sp.edit().putBoolean("fallback_any", v).apply() }
 
     /** Пользователь нажал «подключить» и не отключал: держим VPN, пока он сам не выключит. */
@@ -160,6 +160,11 @@ class Prefs(ctx: Context) {
     var stabilityMode: Boolean
         get() = sp.getBoolean("stability_mode", false)
         set(v) { sp.edit().putBoolean("stability_mode", v).apply() }
+
+    /** Плановая ротация пути (по умолчанию включена; выключить — только для проверки фризов видео). */
+    var rotate: Boolean
+        get() = sp.getBoolean("rotate", true)
+        set(v) { sp.edit().putBoolean("rotate", v).apply() }
 
     /** Проверка YouTube после подключения: для ТВ включена по умолчанию (там нет Telegram). */
     var ytGate: Boolean
