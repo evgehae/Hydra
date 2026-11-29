@@ -139,7 +139,7 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.NetChanged = netEvents
 	cfg.SoftFallback = currentFallback()
 	cfg.DropV6 = stripMask(acc.AddrV6) == "" || !currentIPv6()
-	cfg.Rotate = true
+	cfg.Rotate = currentRotate()
 	cfg.ServiceGate = currentGate()
 	cfg.YouTubeGate = currentYTGate()
 	cfg.UpTimeout = time.Duration(currentUpTimeout()) * time.Millisecond

@@ -61,6 +61,7 @@ func SetNetKey(k string) {
 	changed := k != netKey
 	netKey = k
 	polMu.Unlock()
+	hydra.SetWGKeepalive(keepaliveFor(k))
 	if changed {
 		select {
 		case netEvents <- struct{}{}:
@@ -248,4 +249,28 @@ func currentYTGate() bool {
 	polMu.Lock()
 	defer polMu.Unlock()
 	return polYTGate
+}
+
+// keepaliveFor: на сотовой сети keepalive чаще (15 с), иначе стандартные 25 с.
+func keepaliveFor(k string) int {
+	if strings.HasPrefix(k, "cell:") {
+		return 15
+	}
+	return 25
+}
+
+// SetRotate включает/выключает плановую ротацию пути (по умолчанию включена). Выключение — для проверки,
+// не вызывает ли ротация фризы видео.
+func SetRotate(on bool) {
+	polMu.Lock()
+	polRotateOff = !on
+	polMu.Unlock()
+}
+
+var polRotateOff bool
+
+func currentRotate() bool {
+	polMu.Lock()
+	defer polMu.Unlock()
+	return !polRotateOff
 }
