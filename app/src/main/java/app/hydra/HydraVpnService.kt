@@ -654,21 +654,44 @@ private fun effectiveProtocol(): String {
      * Self-heal: проверка реального пути через туннель + лестница восстановления.
      * Журнал: HEALTH_CHECK_*, TUNNEL_DEGRADED, RECOVERY_*, TUN_RECREATED, CACHE_CLEARED.
      */
+    @Volatile private var serviceCheckRunning = false
+    @Volatile private var lastHealthSig = ""
+    @Volatile private var lastHealthLogAt = 0L
+
     private fun maybeServiceCheck(prefs: Prefs, force: Boolean = false) {
         if (!prefs.autoHeal && !force && !pendingImmediateCheck) return
+        if (serviceCheckRunning) return   // не запускать проверки параллельно (раньше при пробуждении выходило до 8 за 3 с)
         val now = System.currentTimeMillis()
+        // внеочередные проверки (пробуждение экрана) — не чаще раза в 15 с
+        if (!force && pendingImmediateCheck && now - lastServiceCheckAt < 15_000L) return
         val intervalMs = if (force || pendingImmediateCheck) 0L
             else maxOf(30_000L, prefs.serviceCheckEveryMin.coerceAtLeast(0) * 60_000L / 2)
         if (!force && !pendingImmediateCheck && now - lastServiceCheckAt < intervalMs) return
         pendingImmediateCheck = false
         lastServiceCheckAt = now
+        serviceCheckRunning = true
         Thread {
             try {
-                val res = mobile.Mobile.serviceCheck()
-                if (res.contains("✘") || res.contains("✗")) {
-                    jlog("HEALTH_CHECK_FAILED:\n" + res.take(900))
-                } else {
-                    jlog("HEALTH_CHECK_OK: " + res.lineSequence().firstOrNull { it.contains("Доступно") || it.contains("Available") }?.trim().orEmpty())
+                val raw = mobile.Mobile.serviceCheck()
+                // Telegram считается доступным, если ответил хотя бы один его дата-центр (DC2/DC4 часто молчат при живых DC1/3/5)
+                val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram") }
+                var tgDropped = 0
+                val res = if (tgOk) raw.lineSequence().filter { l ->
+                    val bad = l.trim().startsWith("✘ Telegram DC")
+                    if (bad) tgDropped++
+                    !bad
+                }.joinToString("\n") else raw
+                val hasFail = res.contains("✘") || res.contains("✗")
+                // подробный список уже есть в журнале (блок «проверка сервисов»): здесь только короткая строка, и только при изменении
+                val sum = res.lineSequence().firstOrNull { it.contains("Доступно") || it.contains("Available") }?.trim().orEmpty()
+                val failedNames = res.lineSequence().map { it.trim() }.filter { it.startsWith("✘") }
+                    .map { it.removePrefix("✘").trim().substringBefore(" (").substringBefore(":").trim() }.toList()
+                val sig = (if (hasFail) "F:" else "OK:") + failedNames.joinToString("|")
+                val tnow = System.currentTimeMillis()
+                if (sig != lastHealthSig || tnow - lastHealthLogAt > 10 * 60_000L) {
+                    lastHealthSig = sig; lastHealthLogAt = tnow
+                    if (hasFail) jlog("HEALTH_CHECK_FAILED: " + sum + "  ✘ " + failedNames.joinToString(", "))
+                    else jlog("HEALTH_CHECK_OK: " + sum)
                 }
 
                 val deadDns = res.contains("DNS через туннель не ответил") ||
@@ -677,7 +700,7 @@ private fun effectiveProtocol(): String {
                     res.contains("нет SYN-ACK") || res.contains("no SYN-ACK")
                 val available = Regex("""Доступно\s+(\d+)\s+из\s+(\d+)""").find(res)
                     ?: Regex("""Available\s+(\d+)\s+of\s+(\d+)""").find(res)
-                val okCount = available?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val okCount = available?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { it + tgDropped }
                 val total = available?.groupValues?.getOrNull(2)?.toIntOrNull()
                 val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
                 // Один сервис (напр. только YouTube) — не роняем путь; нужен широкий отказ.
@@ -737,6 +760,8 @@ private fun effectiveProtocol(): String {
                 }
             } catch (t: Throwable) {
                 jlog("HEALTH_CHECK_ERROR: " + (t.message ?: "?"))
+            } finally {
+                serviceCheckRunning = false
             }
         }.start()
     }
