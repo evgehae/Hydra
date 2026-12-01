@@ -231,7 +231,7 @@ fun HomeScreen(
                 try { pool.load() } catch (_: Throwable) {}
             }
             val active = pool?.active
-            val healthy = active?.let { it.okTg && it.okYt } == true
+            val healthy = active?.let { it.okYt } == true
             val pending = active != null && active.successes == 0 && active.fails == 0
             val dotColor = when {
                 !up -> Color(0xFF9E9E9E)
@@ -241,9 +241,9 @@ fun HomeScreen(
             }
             val line = when {
                 active == null -> "Особое подключение · пул пуст"
-                healthy -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · рабочий"
+                healthy -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · YouTube ок"
                 pending -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · ожидает проверки"
-                else -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · не отвечает"
+                else -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · YouTube нет"
             }
             Row(
                 Modifier

@@ -76,8 +76,9 @@ fun SpecialWarpScreen(
 
     SubPage("Особые подключения", onBack) {
         Text(
-            "Авторежим: опрос TG/YouTube, удаление мёртвых, создание новых. " +
-                "Зелёный — рабочий, красный — не отвечает, жёлтый — ещё не проверяли.",
+            "Проверка YouTube (сайт + медиа googlevideo/ytimg) через туннель. " +
+                "1 fail YT → слот убирается, берётся следующий. Резервы сами не опрашиваются (без мигания). " +
+                "«Проверить все» — только вручную.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -123,8 +124,8 @@ fun SpecialWarpScreen(
         }
 
         SettingSwitchRow(
-            "Строгая проверка TG / YouTube",
-            "Если любой не отвечает — сразу смена конфига.",
+            "Строгая проверка YouTube",
+            "Критичен только YouTube. TG/WhatsApp конфиг не роняют. Без root.",
             strict,
         ) {
             strict = it
@@ -211,7 +212,7 @@ fun SpecialWarpScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Проверить все конфиги") }
         Text(
-            "По очереди активирует каждый слот ~20 с, пишет TG/YT, затем возвращает рабочий. Интернет может кратко мигать.",
+            "Ручной полный опрос: по очереди ~20 с на слот. Интернет может мигать. В авто режиме не используется.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

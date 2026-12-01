@@ -44,7 +44,8 @@ class WarpPoolManager(
         val confText: String = "",
     ) {
         fun score(): Double {
-            val svc = (if (okTg) 2.0 else 0.0) + (if (okYt) 2.0 else 0.0)
+            // PATCH37: главный вес — YouTube
+            val svc = (if (okYt) 4.0 else 0.0) + (if (okTg) 0.5 else 0.0)
             val ratio = if (successes + fails == 0) 0.4
             else successes.toDouble() / (successes + fails)
             val rttScore = when {
@@ -59,15 +60,15 @@ class WarpPoolManager(
         }
 
         fun statusColor(): String = when {
-            okTg && okYt -> "green"
-            fails > 0 && !okTg && !okYt -> "red"
+            okYt -> "green"
+            fails > 0 && !okYt -> "red"
             successes == 0 && fails == 0 -> "amber"
             else -> "red"
         }
 
         fun statusLabel(): String = when (statusColor()) {
-            "green" -> "рабочий"
-            "red" -> "не отвечает"
+            "green" -> "рабочий (YouTube)"
+            "red" -> "YouTube не отвечает"
             else -> "ожидает проверки"
         }
     }
@@ -165,9 +166,9 @@ class WarpPoolManager(
             onProgress("Автоопрос пула…")
             while (isActive && prefs.specialWarpMode) {
                 try {
+                    // PATCH38: без авто-опроса резервов (не мигаем интернет).
+                    // Только чистка мёртвых / дозаполнение. YT-check — у активного туннеля.
                     maintainOnce(onProgress)
-                    // round-robin: один резерв за цикл
-                    probeNextReserve(onProgress)
                 } catch (_: Throwable) { }
                 val min = prefs.specialWarpCheckMin.coerceIn(0, 30)
                 val waitMs = if (min <= 0) 180_000L else min * 60_000L
@@ -202,7 +203,8 @@ class WarpPoolManager(
         entries = entries.map { e ->
             if (e.id != targetId) e
             else {
-                val ok = okTg && okYt
+                // PATCH37: успех/провал конфига = YouTube
+                val ok = okYt
                 e.copy(
                     okTg = okTg,
                     okYt = okYt,
@@ -212,26 +214,30 @@ class WarpPoolManager(
                     fails = if (!ok) e.fails + 1 else e.fails,
                     lastOk = if (ok) now else e.lastOk,
                     lastCheck = now,
-                    note = if (ok) "ok" else "tg=$okTg yt=$okYt",
+                    note = if (ok) "yt ok" else "yt fail (tg=$okTg)",
                 )
             }
         }
         save()
-        prefs.specialWarpLastStatus = if (okTg && okYt) "ok" else "fail"
+        prefs.specialWarpLastStatus = if (okYt) "ok" else "fail"
 
-        // failover только если это не фоновый probe, а рабочий primary
-        if (probeTargetId == null && (!okTg || !okYt) && prefs.specialWarpStrictGate) {
-            return failoverFrom(targetId)
+        // PATCH38: 1 fail YouTube → убрать слот и перейти на следующий
+        if (probeTargetId == null && !okYt) {
+            return failoverFrom(targetId, removeFailed = true)
         }
         return false
     }
 
-    fun failoverFrom(failedId: String): Boolean {
+    fun failoverFrom(failedId: String, removeFailed: Boolean = true): Boolean {
+        if (removeFailed) {
+            entries = entries.filter { it.id != failedId }
+        }
         val next = entries
-            .filter { it.id != failedId && it.okTg && it.okYt }
+            .filter { it.okYt }
             .maxByOrNull { it.score() }
-            ?: entries.filter { it.id != failedId }.maxByOrNull { it.score() }
+            ?: entries.maxByOrNull { it.score() }
         if (next == null) {
+            primaryId = ""
             save()
             return false
         }

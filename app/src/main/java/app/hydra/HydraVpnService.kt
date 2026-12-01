@@ -704,24 +704,28 @@ private fun effectiveProtocol(): String {
                 val total = available?.groupValues?.getOrNull(2)?.toIntOrNull()
                 val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
 
-                // PATCH34: строгий gate для особого режима
+                // PATCH38: YouTube = www + медиа (googlevideo/ytimg). Критичен по всей системе при ytGate.
                 val tgDead = res.contains("✘ Telegram")
-                val ytDead = res.contains("✘ YouTube")
+                val ytDead = res.contains("✘ YouTube") ||
+                    res.contains("✘ Медиа YouTube") ||
+                    res.contains("✘ Видео YouTube") ||
+                    (res.contains("✘") && res.contains("googlevideo")) ||
+                    (res.contains("✘") && res.contains("ytimg"))
                 val waDead = res.contains("✘ WhatsApp")
                 val prefsStrict = try { prefs.specialWarpStrictGate } catch (_: Throwable) { true }
                 val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
-                // В особом режиме: Telegram ИЛИ YouTube = критично
-                // В обычном: оба мертвы или широкий отказ
-                val serviceCritical = if (inSpecial && prefsStrict) {
-                    tgDead || ytDead
-                } else {
-                    (tgDead && ytDead) || (tgDead && waDead)
+                val ytGateOn = try { prefs.ytGate } catch (_: Throwable) { true }
+                // Особый режим: только YouTube. Основной: при ytGate — тоже YouTube; иначе старые правила.
+                val serviceCritical = when {
+                    inSpecial -> ytDead
+                    ytGateOn -> ytDead
+                    else -> (tgDead && ytDead) || (tgDead && waDead)
                 }
                 val critical = mostlyDead || (deadDns && deadBase) ||
                     (okCount != null && total != null && total >= 3 && okCount == 0) ||
                     serviceCritical
                 if (serviceCritical) {
-                    jlog("STRICT_GATE: special=$inSpecial tgDead=$tgDead ytDead=$ytDead → critical")
+                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn ytDead=$ytDead tgDead=$tgDead → critical")
                 }
 
                 // PATCH35: пишем метрики активного конфига пула
