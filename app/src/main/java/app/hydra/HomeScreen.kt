@@ -67,8 +67,10 @@ fun HomeScreen(
     prefs: Prefs,
     account: AccountController,
     vpn: VpnController,
+    warpPool: WarpPoolManager? = null,
     onAdvanced: () -> Unit,
-    onDiag: () -> Unit
+    onDiag: () -> Unit,
+    onSpecialWarp: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val hasAccount = account.id.isNotEmpty() || account.wgId.isNotEmpty()
@@ -219,6 +221,52 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant
             )
+        }
+
+        // PATCH35: статус особого подключения
+        if (prefs.specialWarpMode) {
+            Spacer(Modifier.height(14.dp))
+            val pool = warpPool
+            if (pool != null) {
+                try { pool.load() } catch (_: Throwable) {}
+            }
+            val active = pool?.active
+            val healthy = active?.let { it.okTg && it.okYt } == true
+            val pending = active != null && active.successes == 0 && active.fails == 0
+            val dotColor = when {
+                !up -> Color(0xFF9E9E9E)
+                healthy -> Color(0xFF4CAF50)
+                pending -> Color(0xFFFFC107)
+                else -> Color(0xFFF44336)
+            }
+            val line = when {
+                active == null -> "Особое подключение · пул пуст"
+                healthy -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · рабочий"
+                pending -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · ожидает проверки"
+                else -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · не отвечает"
+            }
+            Row(
+                Modifier
+                    .clickable { onSpecialWarp() }
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = dotColor,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
 
         // ошибка регистрации: показываем причину и запасной путь

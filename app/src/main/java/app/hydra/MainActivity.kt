@@ -101,6 +101,11 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
             account
         )
     }
+    // PATCH35: сервис пишет метрики в пул
+    androidx.compose.runtime.DisposableEffect(warpPool) {
+        WarpPoolHolder.manager = warpPool
+        onDispose { if (WarpPoolHolder.manager === warpPool) WarpPoolHolder.manager = null }
+    }
     val vpn = remember { VpnController(ctx.applicationContext, scope) }
     val stack = remember { mutableStateListOf(Dest.Home) }
 
@@ -157,7 +162,7 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         when (stack.last()) {
-            Dest.Home -> HomeScreen(prefs, account, vpn, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) })
+            Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) })
             Dest.SpecialWarp -> SpecialWarpScreen(
                 prefs = prefs,
                 pool = warpPool,

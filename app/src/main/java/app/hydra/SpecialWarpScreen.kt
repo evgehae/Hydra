@@ -1,12 +1,18 @@
 package app.hydra
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -17,6 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,16 +31,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * Экран «Особые подключения» (PATCH34).
- * Использует SubPage как остальные экраны приложения.
- */
 @Composable
 fun SpecialWarpScreen(
     prefs: Prefs,
@@ -44,30 +52,37 @@ fun SpecialWarpScreen(
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(prefs.specialWarpMode) }
     var poolSize by remember { mutableStateOf(prefs.specialWarpPoolSize) }
+    var checkMin by remember { mutableStateOf(prefs.specialWarpCheckMin) }
     var strict by remember { mutableStateOf(prefs.specialWarpStrictGate) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf(pool.pool) }
+    var detailsId by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         pool.load()
         entries = pool.pool
     }
 
+    // живой монитор: обновлять список раз в 5 с
+    LaunchedEffect(enabled) {
+        while (true) {
+            refresh()
+            delay(5_000)
+        }
+    }
+
     SubPage("Особые подключения", onBack) {
         Text(
-            "Режим держит пул WARP-конфигов и сам меняет их, " +
-                "если YouTube или Telegram перестают отвечать. " +
-                "Обычные стратегии при этом отходят на второй план.",
+            "Авторежим: опрос TG/YouTube, удаление мёртвых, создание новых. " +
+                "Зелёный — рабочий, красный — не отвечает, жёлтый — ещё не проверяли.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
 
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -107,7 +122,7 @@ fun SpecialWarpScreen(
 
         SettingSwitchRow(
             "Строгая проверка TG / YouTube",
-            "Если любой из них не отвечает — сразу смена конфига. Рекомендуется.",
+            "Если любой не отвечает — сразу смена конфига.",
             strict,
         ) {
             strict = it
@@ -125,8 +140,22 @@ fun SpecialWarpScreen(
             valueRange = 3f..16f,
             steps = 12,
         )
+
         Text(
-            "Активный + резервы. Больше — надёжнее, но дольше первое наполнение.",
+            "Интервал автоопроса: " + if (checkMin == 0) "только при сбое" else "каждые $checkMin мин",
+            fontWeight = FontWeight.Medium,
+        )
+        Slider(
+            value = checkMin.toFloat(),
+            onValueChange = {
+                checkMin = it.toInt().coerceIn(0, 30)
+                prefs.specialWarpCheckMin = checkMin
+            },
+            valueRange = 0f..30f,
+            steps = 29,
+        )
+        Text(
+            "Фон удаляет мёртвые и создаёт новые. Проверка TG/YT привязана к активному туннелю.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -181,10 +210,16 @@ fun SpecialWarpScreen(
         }
 
         entries.forEach { e ->
+            val dot = when (e.statusColor()) {
+                "green" -> Color(0xFF4CAF50)
+                "red" -> Color(0xFFF44336)
+                else -> Color(0xFFFFC107)
+            }
             Card(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 4.dp)
+                    .clickable { detailsId = e.id },
                 colors = CardDefaults.cardColors(
                     containerColor = if (e.active)
                         MaterialTheme.colorScheme.primaryContainer
@@ -194,19 +229,27 @@ fun SpecialWarpScreen(
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dot)
+                        )
+                        Spacer(Modifier.size(8.dp))
                         Text(
                             e.name,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
                         if (e.active) {
-                            Text("● активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
+                            Text("активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
                         }
                     }
                     Text(
-                        typeLabel(e.type) +
+                        WarpPoolManager.typeLabel(e.type) +
                             (if (e.colo.isNotBlank()) " · ${e.colo}" else "") +
-                            (if (e.rttMs > 0) " · ${e.rttMs} мс" else ""),
+                            (if (e.rttMs > 0) " · ${e.rttMs} мс" else "") +
+                            " · ${e.statusLabel()}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
@@ -215,14 +258,19 @@ fun SpecialWarpScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!e.active && enabled) {
-                        TextButton(
-                            onClick = {
-                                pool.setActive(e.id)
-                                refresh()
-                                vpn.resetTunnel("full", "ручной выбор WARP ${e.name}")
-                            },
-                        ) { Text("Сделать активным") }
+                    Row {
+                        if (!e.active && enabled) {
+                            TextButton(
+                                onClick = {
+                                    pool.setActive(e.id)
+                                    refresh()
+                                    vpn.resetTunnel("full", "ручной выбор ${e.name}")
+                                },
+                            ) { Text("Сделать активным") }
+                        }
+                        TextButton(onClick = { detailsId = e.id }) {
+                            Text("Подробно")
+                        }
                     }
                 }
             }
@@ -230,13 +278,45 @@ fun SpecialWarpScreen(
 
         Spacer(Modifier.height(24.dp))
     }
-}
 
-private fun typeLabel(t: String): String = when (t) {
-    "amnezia" -> "AmneziaWG"
-    "amnezia_quic" -> "AmneziaWG + QUIC"
-    "masque_h3" -> "MASQUE HTTP/3"
-    "masque_h2" -> "MASQUE HTTP/2"
-    "wireguard" -> "WireGuard"
-    else -> t
+    val det = detailsId?.let { pool.entry(it) }
+    if (det != null) {
+        val df = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { detailsId = null },
+            title = { Text("${det.name} — свойства") },
+            text = {
+                Column {
+                    Text("ID: ${det.id}")
+                    Text("Тип: ${WarpPoolManager.typeLabel(det.type)}")
+                    Text("Статус: ${det.statusLabel()}" + if (det.active) " · активный" else "")
+                    Text("Endpoint: ${det.endpoint.ifBlank { "—" }}")
+                    Text("Дата-центр: ${det.colo.ifBlank { "—" }}")
+                    Text("RTT: ${if (det.rttMs > 0) "${det.rttMs} мс" else "—"}")
+                    Text("Telegram: ${if (det.okTg) "✔" else "✘"}")
+                    Text("YouTube: ${if (det.okYt) "✔" else "✘"}")
+                    Text("Успехов: ${det.successes}")
+                    Text("Сбоев: ${det.fails}")
+                    Text("Создан: ${df.format(Date(det.createdAt))}")
+                    if (det.lastOk > 0) Text("Последний ok: ${df.format(Date(det.lastOk))}")
+                    if (det.lastCheck > 0) Text("Последняя проверка: ${df.format(Date(det.lastCheck))}")
+                    if (det.note.isNotBlank()) Text("Заметка: ${det.note}")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailsId = null }) { Text("Закрыть") }
+            },
+            dismissButton = {
+                if (!det.active) {
+                    TextButton(
+                        onClick = {
+                            pool.remove(det.id)
+                            detailsId = null
+                            refresh()
+                        },
+                    ) { Text("Удалить") }
+                }
+            },
+        )
+    }
 }

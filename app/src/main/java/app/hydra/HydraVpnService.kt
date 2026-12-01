@@ -724,6 +724,28 @@ private fun effectiveProtocol(): String {
                     jlog("STRICT_GATE: special=$inSpecial tgDead=$tgDead ytDead=$ytDead → critical")
                 }
 
+                // PATCH35: пишем метрики активного конфига пула
+                try {
+                    if (inSpecial) {
+                        val rtt = try { /* last known */ 0 } catch (_: Throwable) { 0 }
+                        val coloNow = try { prefs.lastColo } catch (_: Throwable) { "" }
+                        val switched = WarpPoolHolder.manager?.onServiceCheckResult(
+                            okTg = !tgDead,
+                            okYt = !ytDead,
+                            rttMs = try { prefs.lastPingMs } catch (_: Throwable) { 0 },
+                            colo = coloNow,
+                        ) == true
+                        if (switched) {
+                            jlog("SPECIAL_POOL: failover → новый активный конфиг")
+                            handler.post {
+                                performHeal("soft", manual = false, reason = "special pool failover")
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    jlog("SPECIAL_POOL metrics error: ${t.message}")
+                }
+
                 if (!critical) {
                     if (serviceFailStreak > 0) {
                         jlog("HEALTH_CHECK_RECOVERED streak_was=$serviceFailStreak")

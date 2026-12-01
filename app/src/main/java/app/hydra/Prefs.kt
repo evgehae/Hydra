@@ -283,6 +283,21 @@ class Prefs(ctx: Context) {
         get() = sp.getString("special_warp_active", "") ?: ""
         set(v) { sp.edit().putString("special_warp_active", v).apply() }
 
+    /**
+     * Интервал автоопроса пула (минуты). 0 = только при подключении/сбое.
+     * По умолчанию 3 минуты.
+     */
+    var specialWarpCheckMin: Int
+        get() = sp.getInt("special_warp_check_min", 3).coerceIn(0, 30)
+        set(v) { sp.edit().putInt("special_warp_check_min", v.coerceIn(0, 30)).apply() }
+
+    /** Последний результат опроса активного: "ok" | "fail" | "" */
+    var specialWarpLastStatus: String
+        get() = sp.getString("special_warp_last_status", "") ?: ""
+        set(v) { sp.edit().putString("special_warp_last_status", v).apply() }
+
+
+
 
     /** Однократная миграция: прежнее умолчание «DME,LED,SVX,…» заменяется на «DME». */
     fun migrate() {
