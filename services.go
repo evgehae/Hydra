@@ -24,7 +24,9 @@ var serviceTargets = []struct {
 // Сервисы, у которых нет постоянных адресов: адрес берём по имени.
 var serviceNames = []struct{ name, host string }{
 	{"YouTube", "www.youtube.com"},
-	{"Видео YouTube (googlevideo)", "redirector.googlevideo.com"},
+	// Медиа-путь: без него лента/ролики часто серые при «живом» www
+	{"Медиа YouTube (googlevideo)", "redirector.googlevideo.com"},
+	{"Медиа YouTube (ytimg)", "i.ytimg.com"},
 	{"WhatsApp", "web.whatsapp.com"},
 	{"Instagram", "www.instagram.com"},
 	{"Discord", "discord.com"},
@@ -38,7 +40,8 @@ func resolveV4(ctx context.Context, host string) (net.IP, error) {
 
 // ServiceCheck проверяет через действующий туннель, проходит ли TCP до популярных сервисов
 // (SYN-ACK от самого сервиса). Помогает отличить «туннель не пускает» от «сервис режет этот дата-центр».
-// Важно: это проверка достижимости адреса, а не качества. Замедление по имени сайта (SNI) она не видит.
+// YouTube: www + googlevideo + ytimg. Падение медиа-хостов = видео через этот путь, скорее всего, не смотрится.
+// Это TCP через туннель (SYN-ACK), не полный HTTP Range — сильнее обычного ping, без root.
 func (e *Engine) ServiceCheck(ctx context.Context) string {
 	d, _ := e.active.Load().(*attemptDev)
 	st := e.Status()

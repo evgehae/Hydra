@@ -176,11 +176,12 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 	// Список сервисов: при включённом Telegram — YouTube и WhatsApp; только YouTube-проверка — один YouTube.
 	targets := svcSoft
 	if !e.cfg.ServiceGate && len(svcSoft) > 0 {
-		targets = svcSoft[:1]
+		targets = svcSoft[:1] // только YouTube/googlevideo
 	}
 	failed := 0
 	softTotal := 0
 	dnsFail := 0
+	ytFailed := false
 	for _, t := range targets {
 		if actx.Err() != nil || ctx.Err() != nil {
 			return
@@ -190,6 +191,9 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 			dnsFail++
 			softTotal++
 			failed++
+			if strings.Contains(strings.ToLower(t.name), "youtube") || strings.Contains(t.host, "googlevideo") || strings.Contains(t.host, "ytimg") {
+				ytFailed = true
+			}
 			Logf("✘ %s: DNS через туннель не ответил (%v)", t.name, err)
 			e.cfg.Mem.RecordService(nk, sid, t.name, false)
 			continue
@@ -204,8 +208,45 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 			Logf("✔ %s через %s достижим", t.name, sid)
 		} else {
 			failed++
+			if strings.Contains(strings.ToLower(t.name), "youtube") || strings.Contains(t.host, "googlevideo") || strings.Contains(t.host, "ytimg") {
+				ytFailed = true
+			}
 			Logf("✘ %s через %s (дата-центр %s) не достижим: %v", t.name, sid, colo, err)
 		}
+	}
+	// PATCH38: при YouTubeGate падение YouTube/медиа само по себе → смена пути (не ждём WA)
+	if hard && e.cfg.YouTubeGate && ytFailed {
+		// быстрый повтор только youtube-хостов
+		select {
+		case <-actx.Done():
+			return
+		case <-ctx.Done():
+			return
+		case <-time.After(800 * time.Millisecond):
+		}
+		alive := false
+		for _, h := range []string{"redirector.googlevideo.com", "www.youtube.com", "i.ytimg.com"} {
+			if actx.Err() != nil || ctx.Err() != nil {
+				return
+			}
+			aip, aerr := dev.resolveA(actx, h, 2*time.Second)
+			if aerr != nil {
+				continue
+			}
+			if _, perr := dev.tcpProbeTo(actx, aip, 443, 2*time.Second); perr == nil {
+				Logf("✔ повтор YouTube: %s достижим через %s", h, sid)
+				alive = true
+				break
+			}
+		}
+		if !alive {
+			select {
+			case out <- "YouTube/медиа не доходят через " + colo + " — ищу другой путь":
+			default:
+			}
+			return
+		}
+		ytFailed = false
 	}
 	// DNS в туннеле мёртв → путь бесполезен для приложений (YouTube и т.д.)
 	if hard && dnsFail >= 2 {
