@@ -1,0 +1,1029 @@
+package app.hydra
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.ParcelFileDescriptor
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Handler
+import android.os.Looper
+import android.telephony.TelephonyManager
+import android.util.Log
+
+/**
+ * Системный VPN-сервис: создаёт TUN-интерфейс и отдаёт его Go-ядру, которое
+ * гонит пакеты через туннель WARP. Раздельное туннелирование — средствами Android:
+ * в списке приложений либо «только эти», либо «все, кроме этих».
+ * Само приложение всегда исключено из VPN, иначе его собственное QUIC-соединение
+ * с Cloudflare пошло бы внутрь туннеля.
+ * Сеть (Wi-Fi/мобильная) отслеживается через системные уведомления: при смене
+ * ядро узнаёт об этом сразу и переподключается.
+ */
+class HydraVpnService : VpnService() {
+
+    companion object {
+        const val ACTION_START = "app.hydra.action.START"
+        const val ACTION_STOP = "app.hydra.action.STOP"
+        /** Ручной/авто сброс туннеля: extra "level" = soft | full | hard */
+        const val ACTION_RESET = "app.hydra.action.RESET"
+        private const val TAG = "Hydra"
+        private const val CHANNEL = "hydra_status"
+        private const val NOTIF_ID = 1
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var cellCallback: ConnectivityManager.NetworkCallback? = null
+    private var forceCell = false
+    private var forceType = NetworkCapabilities.TRANSPORT_CELLULAR   // какой канал принудительно: мобильный / Wi-Fi / проводной
+
+    /** TUN живёт в службе: при перезапуске ядра интерфейс не пропадает, и трафик не уходит мимо VPN. */
+    private var tunPfd: ParcelFileDescriptor? = null
+    private var restartFails = 0
+    private var failedSince = 0L
+    private var forcedFallback = false
+    private var nextRestartAt = 0L
+    private var lastNotifiedStrategy = ""
+
+    // --- Self-heal state ---
+    private var lastServiceCheckAt = 0L
+    private var serviceFailStreak = 0
+    private var blockedStreak = 0
+    private var cellWaiting = false
+    private var lastForceRestartAt = 0L
+    /** 0=норм, 1=уже делали soft, 2=full TUN, 3=hard+cache, 4=root */
+    private var healLevelReached = 0
+    private var healAttemptsWindowStart = 0L
+    private var healAttemptsInWindow = 0
+    private var lastSuccessfulServiceAt = 0L
+    private var screenReceiver: android.content.BroadcastReceiver? = null
+    private var pendingImmediateCheck = false
+
+    private fun closeTun() {
+        try { tunPfd?.close() } catch (t: Throwable) { }
+        tunPfd = null
+    }
+
+    private fun jlog(s: String) { try { mobile.Mobile.logLine(s) } catch (t: Throwable) { } }
+
+    private fun describeNet(n: Network): String = try {
+        val c = cm().getNetworkCapabilities(n)
+        val t = when {
+            c == null -> "?"
+            c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "сотовая"
+            c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "другая"
+        }
+        t + (if (c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) ", проверена" else ", не проверена")
+    } catch (t: Throwable) { "?" }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        jlog("служба: команда " + (intent?.action ?: "перезапуск системой / запуск"))
+        if (intent?.action == ACTION_STOP) {
+            val src = intent.getStringExtra("src") ?: "неизвестно (система/другое приложение)"
+            // «👤» — это действие человека или самой Гидры, а не сбой: в отчёте такие остановки не считаются поломкой
+            jlog((if (src.startsWith("авто") || src.startsWith("перезапуск") || src.startsWith("self-heal")) "🔁 плановый перезапуск: " else "👤 выключено пользователем: ") + src)
+        }
+        goForeground(getString(R.string.notif_connecting))
+        val prefs = Prefs(this)
+        if (intent?.action == ACTION_STOP) {
+            stopVpn()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESET) {
+            val level = intent.getStringExtra("level") ?: "full"
+            val src = intent.getStringExtra("src") ?: "ручной"
+            jlog("RECOVERY_STARTED level=$level src=$src")
+            handler.post { performHeal(level, manual = true, reason = src) }
+            return START_STICKY
+        }
+        // перезапуск системой (intent == null) — только если пользователь хотел VPN
+        if (intent == null && !(prefs.wantConnected || prefs.autoStart)) {
+            stopVpn()
+            return START_NOT_STICKY
+        }
+        registerScreenReceiver()
+        startVpn()
+        return START_STICKY
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val openPi = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopPi = PendingIntent.getService(
+            this, 1,
+            Intent(this, HydraVpnService::class.java).setAction(ACTION_STOP).putExtra("src", "кнопка в уведомлении"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val big = Notification.BigTextStyle()
+            .setBigContentTitle(getString(R.string.app_name))
+            .bigText(text)
+        val b = Notification.Builder(this, CHANNEL)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setStyle(big)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentIntent(openPi)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notif_disconnect), stopPi)
+            .addAction(android.R.drawable.ic_menu_view, getString(R.string.notif_open), openPi)
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        return b.build()
+    }
+
+    /** Постоянное уведомление держит сервис на переднем плане: система его не убивает. */
+    private fun goForeground(text: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            val ch = NotificationChannel(
+                CHANNEL,
+                getString(R.string.app_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Статус VPN · WARP CLAUDE"
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(ch)
+            val n = buildNotification(text)
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, n)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "передний план: " + t.message)
+        }
+    }
+
+    /** Раз в 3 секунды: обновляет уведомление и, если ядро остановилось, а VPN нужен, поднимает заново. */
+    private val statusUpdater = object : Runnable {
+        override fun run() {
+            try {
+                val raw = mobile.Mobile.engineStatus()
+                val p = raw.split("|")
+                val prefsNow = Prefs(this@HydraVpnService)
+                val state = p.getOrElse(0) { "off" }
+                val strategy = p.getOrElse(1) { "" }
+                val colo = p.getOrElse(2) { "" }
+                val rtt = p.getOrElse(3) { "0" }.toIntOrNull() ?: 0
+                val text = when (state) {
+                    "up" -> {
+                        val base = getString(R.string.notif_up, colo.ifEmpty { strategy }, rtt)
+                        if (strategy.isNotEmpty() && colo.isNotEmpty())
+                            "$base\n$strategy"
+                        else base
+                    }
+                    "reconnecting" -> getString(R.string.notif_reconnecting)
+                    "failed" -> getString(R.string.notif_failed)
+                    else -> getString(R.string.notif_connecting)
+                }
+                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
+                // Обновляем состояние для плитки в шторке
+                prefsNow.lastVpnState = when {
+                    raw.startsWith("up") -> "up"
+                    state == "reconnecting" || state == "failed" -> state
+                    prefsNow.wantConnected -> "connecting"
+                    else -> "down"
+                }
+                prefsNow.lastColo = colo
+                prefsNow.lastPingMs = rtt
+                try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
+                if (raw.startsWith("up")) {
+                    restartFails = 0
+                    maybeServiceCheck(prefsNow)
+                    if (prefsNow.notifyStrategy && strategy.isNotEmpty() && strategy != lastNotifiedStrategy) {
+                        if (lastNotifiedStrategy.isNotEmpty()) {
+                            notifyEvent(
+                                getString(R.string.app_name),
+                                getString(R.string.notif_strategy_changed, strategy, colo)
+                            )
+                        }
+                        lastNotifiedStrategy = strategy
+                    }
+                } else if (state == "reconnecting" || state == "failed") {
+                    if (prefsNow.notifyErrors) {
+                        notifyEvent(getString(R.string.app_name), text)
+                    }
+                }
+                // Wi-Fi ведёт в запрещённый дата-центр: туннель автоматически идёт через мобильную сеть
+                if (p.getOrElse(4) { "" }.startsWith("⛔") && prefsNow.channel == "auto" && !forceCell) {
+                    // на мобильную переходим, только если «запрещённый дата-центр» держится ~20 секунд подряд, а не при первом же сообщении
+                    blockedStreak++
+                    val wp = curWifiPrint()
+                    if (blockedStreak >= 7 && wp.isNotEmpty() && hasCellNet()) {
+                        blockedStreak = 0
+                        enableAutoCell(wp)
+                        return
+                    }
+                } else {
+                    blockedStreak = 0
+                }
+                val now = System.currentTimeMillis()
+                // «Бессмертие»: ядро застряло в «failed» (все стратегии подвели) — не ждём вечно
+                if (state == "failed" && Prefs(this@HydraVpnService).wantConnected && !cellWaiting) {
+                    if (failedSince == 0L) failedSince = now
+                    val failedFor = now - failedSince
+                    if (failedFor > 10 * 60_000L && !forcedFallback && !prefsNow.fallbackAny) {
+                        forcedFallback = true
+                        prefsNow.fallbackAny = true
+                        jlog("♻ 10 минут без подключения: разрешаю любой дата-центр (включая запрещённые), чтобы не остаться без VPN")
+                        failedSince = now
+                        startVpnSafe("failed 10 мин: режим «всё равно»")
+                    } else if (failedFor > 4 * 60_000L && now >= nextRestartAt) {
+                        nextRestartAt = now + 90_000L
+                        jlog("♻ 4 минуты без подключения: перезапускаю ядро с чистого листа")
+                        failedSince = now
+                        startVpnSafe("failed 4 мин")
+                    }
+                } else if (state != "failed") {
+                    failedSince = 0L
+                    if (forcedFallback && raw.startsWith("up")) {
+                        forcedFallback = false
+                        prefsNow.fallbackAny = false
+                        jlog("♻ подключение восстановлено: режим «любой дата-центр» выключен обратно")
+                    }
+                }
+                if (raw.startsWith("off") && Prefs(this@HydraVpnService).wantConnected && now >= nextRestartAt && !cellWaiting) {
+                    restartFails++
+                    nextRestartAt = now + minOf(60_000L, 3_000L shl minOf(restartFails, 5))
+                    jlog("служба: ядро остановлено — поднимаю заново (попытка $restartFails)")
+                    startVpn()
+                }
+            } catch (t: Throwable) {
+            }
+            handler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun cm() = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+
+    /** Перезапуск ядра без остановки службы и без сброса «хочу VPN». */
+    private fun startVpnSafe(why: String) {
+        try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        try { startVpn() } catch (t: Throwable) { jlog("служба: перезапуск ($why) не удался: ${t.message}") }
+    }
+
+    /** Отпечаток текущего Wi-Fi или "" (если Wi-Fi нет). */
+    private fun curWifiPrint(): String = try {
+        var r = ""
+        for (n in cm().allNetworks) {
+            val c = cm().getNetworkCapabilities(n) ?: continue
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) r = wifiPrint(n)
+        }
+        r
+    } catch (t: Throwable) { "" }
+
+    private fun hasForcedNet(): Boolean = try {
+        cm().allNetworks.any {
+            val c = cm().getNetworkCapabilities(it)
+            c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasTransport(forceType)
+        }
+    } catch (t: Throwable) { false }
+
+    private fun hasCellNet(): Boolean = try {
+        cm().allNetworks.any {
+            val c = cm().getNetworkCapabilities(it)
+            c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        }
+    } catch (t: Throwable) { false }
+
+    private fun enableAutoCell(wp: String) {
+        Prefs(this).addCellWifi(wp)
+        jlog("📡 Этот Wi-Fi ведёт в запрещённый дата-центр: туннель переключается на мобильную сеть (на 12 часов для этого Wi-Fi)")
+        handler.removeCallbacks(statusUpdater)
+        try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        closeTun()
+        handler.postDelayed({ startVpn() }, 1200)
+    }
+
+    private fun startVpn() {
+        val running = try { !mobile.Mobile.engineStatus().startsWith("off") } catch (t: Throwable) { false }
+        if (running) return
+        if (cellWaiting) return // уже ждём мобильную сеть: повторный START не плодим
+
+        handler.removeCallbacks(statusUpdater)
+        handler.postDelayed(statusUpdater, 3000)
+        val prefs = Prefs(this)
+        prefs.migrate()
+        forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
+            (prefs.channel == "auto" && prefs.cellWifiActive(curWifiPrint()))
+        forceType = when (prefs.channel) {
+            "wifi" -> NetworkCapabilities.TRANSPORT_WIFI
+            "eth" -> NetworkCapabilities.TRANSPORT_ETHERNET
+            else -> NetworkCapabilities.TRANSPORT_CELLULAR
+        }
+        if (forceCell && !hasForcedNet()) {
+            // мобильной сети сейчас нет: не ждём 10 секунд впустую, идём по Wi-Fi
+            jlog("служба: мобильной сети сейчас нет — подключаюсь по Wi-Fi")
+            if (prefs.channel == "auto") prefs.clearCellWifi(curWifiPrint())
+            forceCell = false
+        }
+        try {
+            mobile.Mobile.setColoPolicy(prefs.blockedColos, prefs.allowColos)
+            mobile.Mobile.setFallback(prefs.fallbackAny)
+            mobile.Mobile.setProtocol(prefs.protocol)
+            mobile.Mobile.setCustomSNI(prefs.customSni)
+            // Патч 25: на ТВ всегда горячий резерв (parallel>=2), иначе обрыв = пауза без запасного.
+            val par = when {
+                prefs.isLeanback() || prefs.tvProfile -> maxOf(2L, if (prefs.parallel) 3L else 2L)
+                prefs.stabilityMode -> 2L
+                prefs.parallel -> 3L
+                else -> 1L
+            }
+            mobile.Mobile.setParallel(par)
+            mobile.Mobile.setIPv6(prefs.ipv6 || Ext.wantV6(this))
+            mobile.Mobile.setIpMode(Ext.ipMode(this))
+            Priors.load(this)
+            mobile.Mobile.setServiceGate(prefs.tgGate)
+            mobile.Mobile.setYouTubeGate(prefs.ytGate)
+            mobile.Mobile.setRotate(prefs.rotate)
+            try { mobile.Mobile.setWGJunk(prefs.wgJc.toLong(), prefs.wgJmin.toLong(), prefs.wgJmax.toLong()) } catch (t: Throwable) { }
+            try { mobile.Mobile.setUpTimeoutMs(prefs.handshakeTimeoutMs.toLong()) } catch (t: Throwable) { }
+            try { mobile.Mobile.setStabilityMode(prefs.stabilityMode || prefs.tvProfile) } catch (t: Throwable) { }
+            try { mobile.Mobile.setTVProfile(prefs.tvProfile) } catch (t: Throwable) { }
+            jlog("настройки: протокол=${prefs.protocol}, канал=${prefs.channel}, параллельно=$par, root=${prefs.useRoot}, stability=${prefs.stabilityMode}, tv=${prefs.tvProfile}")
+            mobile.Mobile.setCustomEndpoint(prefs.customEndpoint)
+            mobile.Mobile.setDNS(systemDns(this))
+            mobile.Mobile.setNetKey(currentNetKey())
+        } catch (t: Throwable) {
+            Log.e(TAG, "настройки ядра: " + t.message)
+        }
+
+        if (forceCell) {
+            // «Мобильная сеть»: привязываем процесс к мобильной сети — сокеты Гидры
+            // (она сама исключена из VPN) пойдут через неё, даже если подключён Wi-Fi.
+            val req = NetworkRequest.Builder()
+                .addTransportType(forceType)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            var started = false
+            cellWaiting = true
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handler.post {
+                        if (started) return@post
+                        started = true
+                        cellWaiting = false
+                        try { cm().bindProcessToNetwork(network) } catch (t: Throwable) { }
+                        establishAndRun()
+                    }
+                }
+            }
+            cellCallback = cb
+            try {
+                cm().requestNetwork(req, cb)
+            } catch (t: Throwable) {
+                Log.e(TAG, "мобильная сеть: " + t.message)
+                cellWaiting = false
+                stopSelf()
+                return
+            }
+            handler.postDelayed({
+                if (!started) {
+                    started = true
+                    cellWaiting = false
+                    // мобильной сети нет: не зависаем, а подключаемся по Wi-Fi и снимаем режим «через мобильную» для этого Wi-Fi
+                    jlog("служба: мобильная сеть недоступна — снимаю режим «через мобильную» для этого Wi-Fi и подключаюсь по Wi-Fi")
+                    Prefs(this).clearCellWifi(curWifiPrint())
+                    forceCell = false
+                    try { cellCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
+                    cellCallback = null
+                    establishAndRun()
+                }
+            }, 10000)
+        } else {
+            establishAndRun()
+        }
+    }
+
+    private fun establishAndRun() {
+        val dir = filesDir.absolutePath
+        val prefs = Prefs(this)
+        // время в журнале Go — по часовому поясу устройства (иначе UTC и разница с отчётом в 3 часа)
+        try { mobile.Mobile.setTZOffset((java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000).toLong()) } catch (t: Throwable) { }
+
+        val v4 = try { mobile.Mobile.accountAddr4(dir) } catch (t: Throwable) { "" }
+        val v6 = try { mobile.Mobile.accountAddr6(dir) } catch (t: Throwable) { "" }
+        if (v4.isEmpty()) {
+            // аккаунта ещё нет (приложение само пробует зарегистрироваться): ждём и повторяем, VPN не бросаем
+            jlog("служба: нет аккаунта WARP — повторю позже")
+            return
+        }
+
+        val b = Builder()
+            .setSession("WARP CLAUDE")
+            .setMtu(1280)
+            .addAddress(v4, 32)
+            .addRoute("0.0.0.0", 0)
+
+        // свой DNS (внутри туннеля) или по умолчанию Cloudflare
+        var dnsAdded = 0
+        // AI-DNS важнее «польз. DNS» с https://… — тот путь резолвит DoH-хост в IP прокси и ломает DNS
+        if (!prefs.aiDnsEnabled) AiDns.clearCoreOverrides()
+        RootDpi.applyPolicy(this)
+        RootDpi.ensureAsync(this)
+        if (prefs.aiDnsEnabled) {
+            dnsAdded += AiDns.applyToBuilder(this, b) { jlog(it) }
+        } else if (prefs.customDnsOn) {
+            for (raw in prefs.customDns.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }) {
+                // Только IP или hostname без https:// — DoH URL здесь бесполезен (нужен UDP/53)
+                if (raw.startsWith("https://") || raw.startsWith("http://") || raw.startsWith("tls://")) {
+                    jlog("польз. DNS: пропуск DoH/DoT URL (не UDP/53): " + raw.take(40))
+                    continue
+                }
+                val host = raw.substringAfter("://").substringBefore("/").substringBefore(":")
+                val target = if (host.isNotEmpty() && host != raw) host else raw
+                val ips = if (target.matches(Regex("[0-9a-fA-F:.]+"))) listOf(target) else resolveHost(target)
+                for (d in ips.take(2)) {
+                    try { b.addDnsServer(d); dnsAdded++ } catch (e: Exception) { }
+                }
+            }
+        }
+        if (dnsAdded == 0) {
+            b.addDnsServer("1.1.1.1")
+            b.addDnsServer("1.0.0.1")
+        }
+
+        // подсети, которые идут напрямую, мимо VPN (Android 13+)
+        if (Build.VERSION.SDK_INT >= 33) {
+            for (r in prefs.excludedRoutes.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }) {
+                try {
+                    val parts = r.split("/")
+                    if (!parts[0].matches(Regex("[0-9a-fA-F:.]+"))) continue
+                    val len = parts.getOrNull(1)?.toIntOrNull() ?: if (parts[0].contains(":")) 128 else 32
+                    b.excludeRoute(android.net.IpPrefix(java.net.InetAddress.getByName(parts[0]), len))
+                } catch (e: Exception) { }
+            }
+        }
+        if (v6.isNotEmpty() && (prefs.ipv6 || Ext.wantV6(this))) {
+            b.addAddress(v6, 128)
+            b.addRoute("::", 0)
+            b.addDnsServer("2606:4700:4700::1111")
+        } else {
+            // IPv6 в аккаунте нет: всё равно забираем ::/0 в TUN, ядро его отбросит —
+            // иначе IPv6-трафик пошёл бы мимо VPN
+            b.addAddress("fd00:7a7a::2", 128)
+            b.addRoute("::", 0)
+        }
+
+        val apps = prefs.splitApps
+        if (prefs.splitOnlySelected) {
+            var any = false
+            for (p in apps) {
+                try {
+                    b.addAllowedApplication(p)
+                    any = true
+                } catch (e: Exception) {
+                }
+            }
+            if (!any) {
+                stopVpn()
+                return
+            }
+        } else {
+            for (p in apps) {
+                try {
+                    b.addDisallowedApplication(p)
+                } catch (e: Exception) {
+                }
+            }
+            try {
+                b.addDisallowedApplication(packageName)
+            } catch (e: Exception) {
+            }
+        }
+
+        val pfd = tunPfd ?: (try { b.establish() } catch (e: Exception) { null })
+        if (pfd == null) {
+            Log.e(TAG, "не удалось создать TUN")
+            jlog("служба: не удалось создать TUN (нет разрешения VPN?) — остановка")
+            stopVpn()
+            return
+        }
+        tunPfd = pfd
+        // ядру отдаём копию дескриптора: когда оно закроет её, сам интерфейс остаётся у службы
+        val coreFd = try { ParcelFileDescriptor.dup(pfd.fileDescriptor) } catch (e: Exception) { null }
+        if (coreFd == null) {
+            jlog("служба: не удалось продублировать TUN — пересоздаю")
+            closeTun()
+            return
+        }
+        val err = try {
+            mobile.Mobile.startTunnel(dir, coreFd.detachFd().toLong())
+        } catch (t: Throwable) {
+            t.message ?: "ошибка ядра"
+        }
+        if (err.isNotEmpty()) {
+            Log.e(TAG, err)
+            jlog("служба: ядро не запустилось: $err — повторю")
+            return
+        }
+        // Root: kill-switch + защита от убийства процесса + boost tun.
+        if (prefs.useRoot && RootHelper.hasRoot()) {
+            val ok = RootHelper.enableKillSwitch("tun0")
+            jlog("root kill-switch: " + if (ok) "включён (" + RootHelper.firewallBackend() + ")" else "не удалось")
+            jlog("root protect: " + RootHelper.protectProcess(packageName))
+            RootHelper.boostTun("tun0")
+        }
+        watchNetwork()
+        lastServiceCheckAt = 0L // сразу проверить сервисы, не ждать 30 с
+        serviceFailStreak = 0
+        handler.removeCallbacks(statusUpdater)
+        handler.postDelayed(statusUpdater, 2000)
+    }
+
+    /** Имя хоста в IP-адреса (в отдельном потоке с таймаутом: на главном потоке сеть запрещена). */
+    private fun resolveHost(host: String): List<String> {
+        var res: List<String> = emptyList()
+        val t = Thread {
+            res = try {
+                java.net.InetAddress.getAllByName(host).mapNotNull { it.hostAddress }.filter { !it.contains("%") }
+            } catch (e: Exception) { emptyList() }
+        }
+        t.start()
+        t.join(4000)
+        return res
+    }
+
+    /** Оператор сотовой сети (MCC+MNC, без разрешений): у разных операторов разный DPI. */
+    private fun cellOperator(): String = try {
+        (getSystemService(TELEPHONY_SERVICE) as TelephonyManager).networkOperator.orEmpty()
+    } catch (t: Throwable) { "" }
+
+    /** Отпечаток Wi-Fi: шлюз + DNS (SSID без разрешения на геолокацию недоступен). */
+    private fun wifiPrint(n: Network): String = try {
+        val lp = cm().getLinkProperties(n)
+        val gw = lp?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress.orEmpty()
+        val dns = lp?.dnsServers?.joinToString(",") { it.hostAddress.orEmpty() }.orEmpty()
+        Integer.toHexString((gw + "|" + dns).hashCode())
+    } catch (t: Throwable) { "" }
+
+    /**
+     * Ключ сети для памяти стратегий: "wifi:<отпечаток>", "cell:<MCC+MNC>" или "default".
+     * Сам VPN не считается. При принудительном канале — всегда сотовая.
+     */
+    /** Общий выбор (не «Авто») главнее; иначе протокол по типу сети: Wi-Fi / проводная (ТВ) / мобильная. */
+private fun effectiveProtocol(): String {
+    val prefs = Prefs(this)
+
+    if (prefs.protocol != "auto") return prefs.protocol
+
+    val key = try {
+        currentNetKey()
+    } catch (_: Throwable) {
+        ""
+    }
+
+    val kind = when {
+        key.startsWith("wifi:") -> "wifi"
+        key.startsWith("cell:") -> "cell"
+        else -> "eth"
+    }
+
+    return prefs.protocolFor(kind)
+}
+
+    private fun currentNetKey(): String {
+        val op = cellOperator()
+        if (forceCell && forceType == NetworkCapabilities.TRANSPORT_CELLULAR) return "cell:$op"
+        return try {
+            var wifi: String? = null
+            var cell = false
+            for (n in cm().allNetworks) {
+                val c = cm().getNetworkCapabilities(n) ?: continue
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = wifiPrint(n)
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) cell = true
+            }
+            when {
+                wifi != null -> "wifi:$wifi"
+                cell -> "cell:$op"
+                else -> "default"
+            }
+        } catch (t: Throwable) {
+            "default"
+        }
+    }
+
+    /** Системные уведомления о сетях: смена Wi-Fi ↔ мобильная доходит до ядра сразу. */
+    private fun watchNetwork() {
+        if (netCallback != null) return
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private fun push() {
+                handler.postDelayed({
+                    try { mobile.Mobile.setNetKey(currentNetKey()) } catch (t: Throwable) { }
+                }, 300)
+            }
+            override fun onAvailable(network: Network) { jlog("📶 сеть появилась: " + describeNet(network)); push() }
+            override fun onLost(network: Network) { jlog("📶 сеть пропала"); push() }
+        }
+        netCallback = cb
+        try {
+            cm().registerNetworkCallback(req, cb)
+        } catch (t: Throwable) {
+            Log.e(TAG, "слежение за сетью: " + t.message)
+        }
+    }
+
+
+
+    /**
+     * Self-heal: проверка реального пути через туннель + лестница восстановления.
+     * Журнал: HEALTH_CHECK_*, TUNNEL_DEGRADED, RECOVERY_*, TUN_RECREATED, CACHE_CLEARED.
+     */
+    @Volatile private var serviceCheckRunning = false
+    @Volatile private var lastHealthSig = ""
+    @Volatile private var lastHealthLogAt = 0L
+
+    private fun maybeServiceCheck(prefs: Prefs, force: Boolean = false) {
+        if (!prefs.autoHeal && !force && !pendingImmediateCheck) return
+        if (serviceCheckRunning) return   // не запускать проверки параллельно (раньше при пробуждении выходило до 8 за 3 с)
+        val now = System.currentTimeMillis()
+        // внеочередные проверки (пробуждение экрана) — не чаще раза в 15 с
+        if (!force && pendingImmediateCheck && now - lastServiceCheckAt < 15_000L) return
+        val intervalMs = if (force || pendingImmediateCheck) 0L
+            else maxOf(30_000L, prefs.serviceCheckEveryMin.coerceAtLeast(0) * 60_000L / 2)
+        if (!force && !pendingImmediateCheck && now - lastServiceCheckAt < intervalMs) return
+        pendingImmediateCheck = false
+        lastServiceCheckAt = now
+        serviceCheckRunning = true
+        Thread {
+            try {
+                val raw = mobile.Mobile.serviceCheck()
+                // Telegram считается доступным, если ответил хотя бы один его дата-центр (DC2/DC4 часто молчат при живых DC1/3/5)
+                val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram") }
+                var tgDropped = 0
+                val res = if (tgOk) raw.lineSequence().filter { l ->
+                    val bad = l.trim().startsWith("✘ Telegram DC")
+                    if (bad) tgDropped++
+                    !bad
+                }.joinToString("\n") else raw
+                val hasFail = res.contains("✘") || res.contains("✗")
+                // подробный список уже есть в журнале (блок «проверка сервисов»): здесь только короткая строка, и только при изменении
+                val sum = res.lineSequence().firstOrNull { it.contains("Доступно") || it.contains("Available") }?.trim().orEmpty()
+                val failedNames = res.lineSequence().map { it.trim() }.filter { it.startsWith("✘") }
+                    .map { it.removePrefix("✘").trim().substringBefore(" (").substringBefore(":").trim() }.toList()
+                val sig = (if (hasFail) "F:" else "OK:") + failedNames.joinToString("|")
+                val tnow = System.currentTimeMillis()
+                if (sig != lastHealthSig || tnow - lastHealthLogAt > 10 * 60_000L) {
+                    lastHealthSig = sig; lastHealthLogAt = tnow
+                    if (hasFail) jlog("HEALTH_CHECK_FAILED: " + sum + "  ✘ " + failedNames.joinToString(", "))
+                    else jlog("HEALTH_CHECK_OK: " + sum)
+                }
+
+                val deadDns = res.contains("DNS через туннель не ответил") ||
+                    res.contains("DNS through the tunnel")
+                val deadBase = res.contains("✘ Google") || res.contains("✘ Cloudflare") ||
+                    res.contains("нет SYN-ACK") || res.contains("no SYN-ACK")
+                val available = Regex("""Доступно\s+(\d+)\s+из\s+(\d+)""").find(res)
+                    ?: Regex("""Available\s+(\d+)\s+of\s+(\d+)""").find(res)
+                val okCount = available?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { it + tgDropped }
+                val total = available?.groupValues?.getOrNull(2)?.toIntOrNull()
+                val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
+
+                // PATCH34: строгий gate для особого режима
+                val tgDead = res.contains("✘ Telegram")
+                val ytDead = res.contains("✘ YouTube")
+                val waDead = res.contains("✘ WhatsApp")
+                val prefsStrict = try { prefs.specialWarpStrictGate } catch (_: Throwable) { true }
+                val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
+                // В особом режиме: Telegram ИЛИ YouTube = критично
+                // В обычном: оба мертвы или широкий отказ
+                val serviceCritical = if (inSpecial && prefsStrict) {
+                    tgDead || ytDead
+                } else {
+                    (tgDead && ytDead) || (tgDead && waDead)
+                }
+                val critical = mostlyDead || (deadDns && deadBase) ||
+                    (okCount != null && total != null && total >= 3 && okCount == 0) ||
+                    serviceCritical
+                if (serviceCritical) {
+                    jlog("STRICT_GATE: special=$inSpecial tgDead=$tgDead ytDead=$ytDead → critical")
+                }
+
+                // PATCH35: пишем метрики активного конфига пула
+                try {
+                    if (inSpecial) {
+                        val rtt = try { /* last known */ 0 } catch (_: Throwable) { 0 }
+                        val coloNow = try { prefs.lastColo } catch (_: Throwable) { "" }
+                        val switched = WarpPoolHolder.manager?.onServiceCheckResult(
+                            okTg = !tgDead,
+                            okYt = !ytDead,
+                            rttMs = try { prefs.lastPingMs } catch (_: Throwable) { 0 },
+                            colo = coloNow,
+                        ) == true
+                        if (switched) {
+                            jlog("SPECIAL_POOL: failover → новый активный конфиг")
+                            handler.post {
+                                performHeal("soft", manual = false, reason = "special pool failover")
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    jlog("SPECIAL_POOL metrics error: ${t.message}")
+                }
+
+                if (!critical) {
+                    if (serviceFailStreak > 0) {
+                        jlog("HEALTH_CHECK_RECOVERED streak_was=$serviceFailStreak")
+                    }
+                    serviceFailStreak = 0
+                    healLevelReached = 0
+                    lastSuccessfulServiceAt = System.currentTimeMillis()
+                    return@Thread
+                }
+
+                serviceFailStreak++
+                jlog("TUNNEL_DEGRADED streak=$serviceFailStreak ok=$okCount/$total deadDns=$deadDns deadBase=$deadBase")
+
+                if (!prefs.autoHeal) {
+                    jlog("TUNNEL_DEGRADED auto_heal=off — только журнал, лечение не запускаю")
+                    return@Thread
+                }
+
+                // PATCH34: в особом режиме лечим с первой же плохой проверки
+                val inSpecialThr = try { prefs.specialWarpMode } catch (_: Throwable) { false }
+                val threshold = if (inSpecialThr) 1 else prefs.healFailThreshold
+                val need = if (force || inSpecialThr) 1 else threshold
+                if (serviceFailStreak < need) return@Thread
+
+                // Защита от циклов: не больше 4 лечений за 15 минут
+                val now2 = System.currentTimeMillis()
+                if (now2 - healAttemptsWindowStart > 15 * 60_000L) {
+                    healAttemptsWindowStart = now2
+                    healAttemptsInWindow = 0
+                }
+                if (healAttemptsInWindow >= 4) {
+                    jlog("RECOVERY_BACKOFF attempts=$healAttemptsInWindow window=15m — жду")
+                    return@Thread
+                }
+                val cooldownMs = if (try { prefs.specialWarpMode } catch (_: Throwable) { false }) 22_000L else 45_000L
+                if (now2 - lastForceRestartAt < cooldownMs) {
+                    jlog("RECOVERY_COOLDOWN ${((cooldownMs - (now2 - lastForceRestartAt)) / 1000)}s")
+                    return@Thread
+                }
+
+                // Лестница: soft → full → hard → (root)
+                val nextLevel = when {
+                    healLevelReached <= 0 -> "soft"
+                    healLevelReached == 1 -> "full"
+                    healLevelReached == 2 -> "hard"
+                    else -> if (prefs.rootHealEnhanced && prefs.useRoot && RootHelper.hasRoot()) "root" else "full"
+                }
+                healAttemptsInWindow++
+                lastForceRestartAt = now2
+                serviceFailStreak = 0
+                handler.post {
+                    performHeal(nextLevel, manual = false, reason = "zombie streak degraded")
+                }
+            } catch (t: Throwable) {
+                jlog("HEALTH_CHECK_ERROR: " + (t.message ?: "?"))
+            } finally {
+                serviceCheckRunning = false
+            }
+        }.start()
+    }
+
+    /**
+     * Лестница лечения.
+     * soft  — stopTunnel + startVpn (новый выбор стратегии, TUN тот же)
+     * full  — закрыть TUN + новый TUN + гонка
+     * hard  — full + очистка своего временного состояния (AI-DNS cache, cacheDir files)
+     * root  — hard + root clearAppCache + при повторе force-stop
+     */
+    private fun performHeal(level: String, manual: Boolean, reason: String) {
+        val prefs = Prefs(this)
+        jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
+        try {
+            when (level) {
+                "soft" -> {
+                    healLevelReached = maxOf(healLevelReached, 1)
+                    jlog("RECOVERY_SOFT: stopTunnel → startVpn (TUN сохраняем)")
+                    try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
+                    handler.postDelayed({
+                        startVpn()
+                        jlog("RECOVERY_SOFT_DONE")
+                        // через 12 с внеочередная проверка
+                        handler.postDelayed({
+                            pendingImmediateCheck = true
+                            maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                        }, 12_000)
+                    }, 600)
+                }
+                "full" -> {
+                    healLevelReached = maxOf(healLevelReached, 2)
+                    jlog("TUN_RECREATED: закрываю TUN и поднимаю заново")
+                    try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
+                    closeTun()
+                    handler.postDelayed({
+                        startVpn()
+                        jlog("RECOVERY_FULL_DONE")
+                        handler.postDelayed({
+                            pendingImmediateCheck = true
+                            maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                        }, 12_000)
+                    }, 900)
+                }
+                "hard" -> {
+                    healLevelReached = maxOf(healLevelReached, 3)
+                    jlog("CACHE_CLEARED: сброс AI-DNS cache и временных файлов Гидра")
+                    try { prefs.aiDnsCache = "" } catch (_: Throwable) { }
+                    try {
+                        val cache = cacheDir
+                        cache?.listFiles()?.forEach { f ->
+                            try {
+                                if (f.isFile) f.delete()
+                                else if (f.isDirectory && (f.name == "reports" || f.name.startsWith("hydra"))) {
+                                    f.deleteRecursively()
+                                }
+                            } catch (_: Throwable) { }
+                        }
+                    } catch (_: Throwable) { }
+                    try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
+                    closeTun()
+                    handler.postDelayed({
+                        startVpn()
+                        jlog("RECOVERY_HARD_DONE")
+                        handler.postDelayed({
+                            pendingImmediateCheck = true
+                            maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                        }, 14_000)
+                    }, 1000)
+                }
+                "root" -> {
+                    healLevelReached = maxOf(healLevelReached, 4)
+                    jlog("RECOVERY_ROOT: clearAppCache + полный сброс туннеля")
+                    try { prefs.aiDnsCache = "" } catch (_: Throwable) { }
+                    try {
+                        val ok = RootHelper.clearAppCache(packageName)
+                        jlog(if (ok) "CACHE_CLEARED root=ok" else "CACHE_CLEARED root=fail")
+                    } catch (t: Throwable) {
+                        jlog("CACHE_CLEARED root error: ${t.message}")
+                    }
+                    try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
+                    closeTun()
+                    // Если уже был root-уровень недавно — force-stop (последнее средство)
+                    val doForceStop = healAttemptsInWindow >= 3
+                    if (doForceStop) {
+                        jlog("RECOVERY_ROOT force-stop package (sticky/autostart поднимут снова)")
+                        handler.postDelayed({
+                            try { RootHelper.forceStopPackage(packageName) } catch (_: Throwable) { }
+                        }, 400)
+                    } else {
+                        handler.postDelayed({
+                            startVpn()
+                            jlog("RECOVERY_ROOT_DONE")
+                            handler.postDelayed({
+                                pendingImmediateCheck = true
+                                maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                            }, 14_000)
+                        }, 1000)
+                    }
+                }
+                else -> {
+                    jlog("RECOVERY_UNKNOWN level=$level → full")
+                    performHeal("full", manual, reason)
+                }
+            }
+        } catch (t: Throwable) {
+            jlog("RECOVERY_FAILED level=$level: ${t.message}")
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiver != null) return
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                val a = intent?.action ?: return
+                if (a == Intent.ACTION_SCREEN_ON || a == Intent.ACTION_USER_PRESENT) {
+                    jlog("WAKE_EVENT action=$a — внеочередная проверка пути")
+                    pendingImmediateCheck = true
+                    // небольшая пауза: радио/сеть успевают подняться
+                    handler.postDelayed({
+                        val p = Prefs(this@HydraVpnService)
+                        // Патч 25: после пробуждения подтянуть root-защиту и TUN (если root).
+                        if (p.useRoot && RootHelper.hasRoot()) {
+                            try {
+                                jlog("WAKE_ROOT: protect=" + RootHelper.protectProcess(packageName))
+                                RootHelper.boostTun("tun0")
+                                jlog("WAKE_ROOT: boostTun done")
+                            } catch (t: Throwable) {
+                                jlog("WAKE_ROOT error: ${t.message}")
+                            }
+                        }
+                        if (p.wantConnected) maybeServiceCheck(p, force = true)
+                    }, 2500)
+                }
+            }
+        }
+        screenReceiver = r
+        val f = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(r, f, RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(r, f)
+            }
+        } catch (t: Throwable) {
+            jlog("WAKE_EVENT register error: ${t.message}")
+            screenReceiver = null
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        try { screenReceiver?.let { unregisterReceiver(it) } } catch (_: Throwable) { }
+        screenReceiver = null
+    }
+
+    private fun notifyEvent(title: String, body: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            val chId = "hydra_events"
+            nm.createNotificationChannel(
+                NotificationChannel(chId, "WARP CLAUDE · события", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val openPi = PendingIntent.getActivity(
+                this, 2,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = Notification.Builder(this, chId)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .build()
+            nm.notify((System.currentTimeMillis() % 100000).toInt() + 2000, n)
+        } catch (t: Throwable) { }
+    }
+
+    private fun stopVpn() {
+        jlog("служба: остановка")
+        cellWaiting = false
+        unregisterScreenReceiver()
+        Prefs(this).wantConnected = false
+        try {
+            if (Prefs(this).useRoot) RootHelper.disableKillSwitch()
+        } catch (t: Throwable) { }
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (t: Throwable) { }
+        try { netCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
+        netCallback = null
+        try { cellCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
+        cellCallback = null
+        try { cm().bindProcessToNetwork(null) } catch (t: Throwable) { }
+        handler.removeCallbacksAndMessages(null)
+        try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        closeTun()
+        stopSelf()
+    }
+
+    override fun onRevoke() {
+        val other = try {
+            cm().allNetworks.any { n -> cm().getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        } catch (t: Throwable) { false }
+        jlog("🔀 система отозвала VPN: " + (if (other) "включён ДРУГОЙ VPN" else "VPN выключен в настройках Android или другим приложением") + " — это не сбой Гидры")
+        stopVpn()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        try { LocalDnsServer.stop() } catch (_: Exception) {}
+        jlog("служба: уничтожена")
+        unregisterScreenReceiver()
+        handler.removeCallbacksAndMessages(null)
+        try { netCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
+        try { cellCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
+        try { cm().bindProcessToNetwork(null) } catch (t: Throwable) { }
+        try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        closeTun()
+        super.onDestroy()
+    }
+}
