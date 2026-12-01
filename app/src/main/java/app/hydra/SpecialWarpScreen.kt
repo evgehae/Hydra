@@ -331,10 +331,14 @@ fun SpecialWarpScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         det.confText.ifBlank {
-                            "# Конфиг ещё не сохранён
-# Тип слота: ${WarpPoolManager.typeLabel(det.type)}
-# Endpoint: ${det.endpoint.ifBlank { "—" }}
-# Создайте слот заново или экспортируйте WG из аккаунта."
+                            buildString {
+                                append("# Конфиг ещё не сохранён\n")
+                                append("# Тип слота: ")
+                                append(WarpPoolManager.typeLabel(det.type))
+                                append("\n# Endpoint: ")
+                                append(det.endpoint.ifBlank { "—" })
+                                append("\n# Создайте слот заново или экспортируйте WG из аккаунта.")
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
