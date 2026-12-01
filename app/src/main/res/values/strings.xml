@@ -325,7 +325,7 @@
     <string name="heal_root">Enhanced heal (root)</string>
     <string name="heal_root_sub">After normal levels fail: clear cacheDir and force-stop</string>
 
-    <!-- PATCH33: Special WARP pool -->
+    <!-- PATCH34: Special WARP pool -->
     <string name="special_warp_title">Special connections</string>
     <string name="special_warp_sub">WARP pool with YouTube and Telegram auto-check</string>
     <string name="special_warp_on">Special connection (WARP)</string>
