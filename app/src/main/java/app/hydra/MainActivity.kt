@@ -85,13 +85,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Dest { Home, Advanced, Dns, Routes, Apps, Diag, Errors, Journal, AiDns }
+enum class Dest { Home, Advanced, Dns, Routes, Apps, Diag, Errors, Journal, AiDns, SpecialWarp }
 
 @Composable
 fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val account = remember { AccountController(ctx.applicationContext, ctx.filesDir.absolutePath, scope) { systemDns(ctx) } }
+    val warpPool = remember {
+        WarpPoolManager(
+            ctx.applicationContext,
+            ctx.filesDir.absolutePath,
+            scope,
+            prefs,
+            account
+        )
+    }
     val vpn = remember { VpnController(ctx.applicationContext, scope) }
     val stack = remember { mutableStateListOf(Dest.Home) }
 
@@ -149,8 +158,15 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         when (stack.last()) {
             Dest.Home -> HomeScreen(prefs, account, vpn, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) })
+            Dest.SpecialWarp -> SpecialWarpScreen(
+                prefs = prefs,
+                pool = warpPool,
+                vpn = vpn,
+                onBack = { back() },
+            )
             Dest.Advanced -> AdvancedScreen(
-                prefs, account, vpn, onBack = { back() },
+                prefs, account, vpn, onSpecialWarp = { go(Dest.SpecialWarp) },
+                onBack = { back() },
                 onApps = { go(Dest.Apps) }, onRoutes = { go(Dest.Routes) }, onDns = { go(Dest.Dns) }, onAiDns = { go(Dest.AiDns) },
                 onResetAll = onLanguageChanged, onLanguageChanged = onLanguageChanged
             )

@@ -238,6 +238,52 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putInt("hs_timeout_ms", v).apply() }
 
 
+
+    // -------------------------------------------------------------------------
+    // Особые подключения (WARP-пул) — PATCH33
+    // -------------------------------------------------------------------------
+
+    /** Главный тумблер: особый режим вместо обычных стратегий. */
+    var specialWarpMode: Boolean
+        get() = sp.getBoolean("special_warp", false)
+        set(v) { sp.edit().putBoolean("special_warp", v).apply() }
+
+    /** Целевой размер пула резервных WARP-конфигов (включая активный). */
+    var specialWarpPoolSize: Int
+        get() = sp.getInt("special_warp_pool", 10).coerceIn(3, 16)
+        set(v) { sp.edit().putInt("special_warp_pool", v.coerceIn(3, 16)).apply() }
+
+    /**
+     * Строгий gate: в особом режиме падение Telegram ИЛИ YouTube
+     * сразу считается критическим и запускает failover/лечение.
+     * По умолчанию включено.
+     */
+    var specialWarpStrictGate: Boolean
+        get() = sp.getBoolean("special_warp_strict", true)
+        set(v) { sp.edit().putBoolean("special_warp_strict", v).apply() }
+
+    /**
+     * Предпочтительные типы конфигов через запятую.
+     * amnezia | amnezia_quic | masque_h3 | masque_h2 | wireguard
+     */
+    var specialWarpTypes: String
+        get() = sp.getString("special_warp_types", "amnezia,amnezia_quic,masque_h3,wireguard")
+            ?: "amnezia,amnezia_quic,masque_h3,wireguard"
+        set(v) { sp.edit().putString("special_warp_types", v).apply() }
+
+    /**
+     * Сериализованное состояние пула (JSON).
+     */
+    var specialWarpPoolJson: String
+        get() = sp.getString("special_warp_pool_json", "[]") ?: "[]"
+        set(v) { sp.edit().putString("special_warp_pool_json", v).apply() }
+
+    /** ID текущего активного конфига в пуле (или пусто). */
+    var specialWarpActiveId: String
+        get() = sp.getString("special_warp_active", "") ?: ""
+        set(v) { sp.edit().putString("special_warp_active", v).apply() }
+
+
     /** Однократная миграция: прежнее умолчание «DME,LED,SVX,…» заменяется на «DME». */
     fun migrate() {
         if (sp.getInt("defaults_ver", 0) < 2) {

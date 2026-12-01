@@ -46,7 +46,8 @@ fun AdvancedScreen(
     onDns: () -> Unit,
     onAiDns: () -> Unit,
     onResetAll: () -> Unit,
-    onLanguageChanged: () -> Unit
+    onLanguageChanged: () -> Unit,
+    onSpecialWarp: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var backupMsg by remember { mutableStateOf<String?>(null) }
@@ -207,6 +208,14 @@ fun AdvancedScreen(
         SettingRow("DNS и обход ИИ", subtitle = "Smart DNS для ChatGPT/Claude/Grok/Gemini + свой DNS туннеля", onClick = onAiDns)
 
         SectionLabel(stringResource(R.string.adv_sec_conn))
+
+        // PATCH33: Особые подключения
+        SettingRow(
+            title = "Особые подключения",
+            subtitle = if (prefs.specialWarpMode) "Включено · WARP-пул" else "WARP-пул с автопроверкой YouTube и Telegram",
+            onClick = onSpecialWarp,
+        )
+
         RowDivider()
         SettingSwitchRow(stringResource(R.string.adv_parallel), stringResource(R.string.adv_parallel_sub), parallel) {
             parallel = it

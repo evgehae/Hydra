@@ -703,9 +703,26 @@ private fun effectiveProtocol(): String {
                 val okCount = available?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { it + tgDropped }
                 val total = available?.groupValues?.getOrNull(2)?.toIntOrNull()
                 val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
-                // Один сервис (напр. только YouTube) — не роняем путь; нужен широкий отказ.
+
+                // PATCH33: строгий gate для особого режима
+                val tgDead = res.contains("✘ Telegram")
+                val ytDead = res.contains("✘ YouTube")
+                val waDead = res.contains("✘ WhatsApp")
+                val prefsStrict = try { prefs.specialWarpStrictGate } catch (_: Throwable) { true }
+                val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
+                // В особом режиме: Telegram ИЛИ YouTube = критично
+                // В обычном: оба мертвы или широкий отказ
+                val serviceCritical = if (inSpecial && prefsStrict) {
+                    tgDead || ytDead
+                } else {
+                    (tgDead && ytDead) || (tgDead && waDead)
+                }
                 val critical = mostlyDead || (deadDns && deadBase) ||
-                    (okCount != null && total != null && total >= 3 && okCount == 0)
+                    (okCount != null && total != null && total >= 3 && okCount == 0) ||
+                    serviceCritical
+                if (serviceCritical) {
+                    jlog("STRICT_GATE: special=$inSpecial tgDead=$tgDead ytDead=$ytDead → critical")
+                }
 
                 if (!critical) {
                     if (serviceFailStreak > 0) {
@@ -725,9 +742,10 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
 
-                val threshold = prefs.healFailThreshold
-                // После пробуждения экрана достаточно одной плохой проверки
-                val need = if (force) 1 else threshold
+                // PATCH33: в особом режиме лечим с первой же плохой проверки
+                val inSpecialThr = try { prefs.specialWarpMode } catch (_: Throwable) { false }
+                val threshold = if (inSpecialThr) 1 else prefs.healFailThreshold
+                val need = if (force || inSpecialThr) 1 else threshold
                 if (serviceFailStreak < need) return@Thread
 
                 // Защита от циклов: не больше 4 лечений за 15 минут
@@ -740,8 +758,9 @@ private fun effectiveProtocol(): String {
                     jlog("RECOVERY_BACKOFF attempts=$healAttemptsInWindow window=15m — жду")
                     return@Thread
                 }
-                if (now2 - lastForceRestartAt < 45_000L) {
-                    jlog("RECOVERY_COOLDOWN ${((45_000L - (now2 - lastForceRestartAt)) / 1000)}s")
+                val cooldownMs = if (try { prefs.specialWarpMode } catch (_: Throwable) { false }) 22_000L else 45_000L
+                if (now2 - lastForceRestartAt < cooldownMs) {
+                    jlog("RECOVERY_COOLDOWN ${((cooldownMs - (now2 - lastForceRestartAt)) / 1000)}s")
                     return@Thread
                 }
 
