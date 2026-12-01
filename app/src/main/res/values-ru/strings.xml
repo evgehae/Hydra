@@ -324,4 +324,18 @@
     <string name="heal_auto_sub">Если «подключено», а сервисы не отвечают — Гидра сама лечит путь</string>
     <string name="heal_root">Усиленное лечение (root)</string>
     <string name="heal_root_sub">После неудачи обычных уровней: очистка cacheDir и force-stop</string>
+
+    <!-- PATCH33: Особые подключения -->
+    <string name="special_warp_title">Особые подключения</string>
+    <string name="special_warp_sub">WARP-пул с автопроверкой YouTube и Telegram</string>
+    <string name="special_warp_on">Особое подключение (WARP)</string>
+    <string name="special_warp_on_sub">Заменяет обычные стратегии. Держит пул конфигов и сам меняет их при сбое сервисов.</string>
+    <string name="special_warp_strict">Строгая проверка TG / YouTube</string>
+    <string name="special_warp_strict_sub">Если любой из них не отвечает — сразу смена конфига</string>
+    <string name="special_warp_pool_size">Размер пула</string>
+    <string name="special_warp_refresh">Обновить пул</string>
+    <string name="special_warp_create">Создать ещё</string>
+    <string name="special_warp_active">активный</string>
+    <string name="special_warp_make_active">Сделать активным</string>
+
 </resources>
