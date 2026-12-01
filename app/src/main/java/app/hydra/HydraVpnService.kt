@@ -704,7 +704,7 @@ private fun effectiveProtocol(): String {
                 val total = available?.groupValues?.getOrNull(2)?.toIntOrNull()
                 val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
 
-                // PATCH33: строгий gate для особого режима
+                // PATCH34: строгий gate для особого режима
                 val tgDead = res.contains("✘ Telegram")
                 val ytDead = res.contains("✘ YouTube")
                 val waDead = res.contains("✘ WhatsApp")
@@ -742,7 +742,7 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
 
-                // PATCH33: в особом режиме лечим с первой же плохой проверки
+                // PATCH34: в особом режиме лечим с первой же плохой проверки
                 val inSpecialThr = try { prefs.specialWarpMode } catch (_: Throwable) { false }
                 val threshold = if (inSpecialThr) 1 else prefs.healFailThreshold
                 val need = if (force || inSpecialThr) 1 else threshold

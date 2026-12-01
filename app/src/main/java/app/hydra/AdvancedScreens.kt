@@ -209,14 +209,12 @@ fun AdvancedScreen(
 
         SectionLabel(stringResource(R.string.adv_sec_conn))
 
-        // PATCH33: Особые подключения
+        // PATCH34: Особые подключения
         SettingRow(
             title = "Особые подключения",
             subtitle = if (prefs.specialWarpMode) "Включено · WARP-пул" else "WARP-пул с автопроверкой YouTube и Telegram",
             onClick = onSpecialWarp,
         )
-
-        RowDivider()
         SettingSwitchRow(stringResource(R.string.adv_parallel), stringResource(R.string.adv_parallel_sub), parallel) {
             parallel = it
             prefs.parallel = it

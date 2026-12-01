@@ -165,10 +165,15 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
                 onBack = { back() },
             )
             Dest.Advanced -> AdvancedScreen(
-                prefs, account, vpn, onSpecialWarp = { go(Dest.SpecialWarp) },
+                prefs, account, vpn,
                 onBack = { back() },
-                onApps = { go(Dest.Apps) }, onRoutes = { go(Dest.Routes) }, onDns = { go(Dest.Dns) }, onAiDns = { go(Dest.AiDns) },
-                onResetAll = onLanguageChanged, onLanguageChanged = onLanguageChanged
+                onApps = { go(Dest.Apps) },
+                onRoutes = { go(Dest.Routes) },
+                onDns = { go(Dest.Dns) },
+                onAiDns = { go(Dest.AiDns) },
+                onResetAll = onLanguageChanged,
+                onLanguageChanged = onLanguageChanged,
+                onSpecialWarp = { go(Dest.SpecialWarp) },
             )
             Dest.Dns -> DnsScreen(prefs, vpn, onBack = { back() })
             Dest.Routes -> RoutesScreen(prefs, vpn, onBack = { back() })
