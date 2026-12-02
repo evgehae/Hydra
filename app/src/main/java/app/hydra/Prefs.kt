@@ -166,9 +166,9 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("rotate", true)
         set(v) { sp.edit().putBoolean("rotate", v).apply() }
 
-    /** Проверка YouTube после подключения: для ТВ включена по умолчанию (там нет Telegram). */
+    /** Проверка YouTube (media-check: TLS-данные до googlevideo/ytimg) после подключения и в самолечении. Патч 39: включена по умолчанию везде. */
     var ytGate: Boolean
-        get() = sp.getBoolean("yt_gate", isTv)
+        get() = sp.getBoolean("yt_gate", true)
         set(v) { sp.edit().putBoolean("yt_gate", v).apply() }
 
     /** Протокол по типу сети (применяется, когда общий выбор «Авто»): wifi / eth (проводной, ТВ) / cell. Для ТВ по умолчанию WireGuard:
@@ -267,8 +267,8 @@ class Prefs(ctx: Context) {
      * amnezia | amnezia_quic | masque_h3 | masque_h2 | wireguard
      */
     var specialWarpTypes: String
-        get() = sp.getString("special_warp_types", "amnezia,amnezia_quic,masque_h3,wireguard")
-            ?: "amnezia,amnezia_quic,masque_h3,wireguard"
+        get() = sp.getString("special_warp_types", "amnezia,amnezia_quic,amnezia_stun,masque_h3,wireguard")
+            ?: "amnezia,amnezia_quic,amnezia_stun,masque_h3,wireguard"
         set(v) { sp.edit().putString("special_warp_types", v).apply() }
 
     /**
@@ -290,6 +290,11 @@ class Prefs(ctx: Context) {
     var specialWarpCheckMin: Int
         get() = sp.getInt("special_warp_check_min", 3).coerceIn(0, 30)
         set(v) { sp.edit().putInt("special_warp_check_min", v.coerceIn(0, 30)).apply() }
+
+    /** Патч 39: статистика типов слотов (JSON: тип → {ok, fail}) — какие типы в этой сети живут. */
+    var specialWarpTypeStats: String
+        get() = sp.getString("special_warp_type_stats", "{}") ?: "{}"
+        set(v) { sp.edit().putString("special_warp_type_stats", v).apply() }
 
     /** Последний результат опроса активного: "ok" | "fail" | "" */
     var specialWarpLastStatus: String

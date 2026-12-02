@@ -59,6 +59,11 @@ class HydraVpnService : VpnService() {
     private var blockedStreak = 0
     private var cellWaiting = false
     private var lastForceRestartAt = 0L
+    /** Патч 39: когда туннель на текущей стратегии стал «up» (для прогрева перед media-check). */
+    @Volatile private var tunnelUpSince = 0L
+    private var lastUpStrategy = ""
+    /** Патч 39: сколько проверок подряд не прошёл медиа-путь YouTube. */
+    @Volatile private var ytFailStreak = 0
     /** 0=норм, 1=уже делали soft, 2=full TUN, 3=hard+cache, 4=root */
     private var healLevelReached = 0
     private var healAttemptsWindowStart = 0L
@@ -206,6 +211,12 @@ class HydraVpnService : VpnService() {
                 prefsNow.lastColo = colo
                 prefsNow.lastPingMs = rtt
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
+                if (!raw.startsWith("up")) {
+                    tunnelUpSince = 0L
+                } else if (tunnelUpSince == 0L || strategy != lastUpStrategy) {
+                    tunnelUpSince = System.currentTimeMillis()
+                    lastUpStrategy = strategy
+                }
                 if (raw.startsWith("up")) {
                     restartFails = 0
                     maybeServiceCheck(prefsNow)
@@ -340,6 +351,11 @@ class HydraVpnService : VpnService() {
         try {
             mobile.Mobile.setColoPolicy(prefs.blockedColos, prefs.allowColos)
             mobile.Mobile.setFallback(prefs.fallbackAny)
+            // Патч 39: «Особое подключение» — ядро поднимается на аккаунте и «вкусе» активного слота пула
+            try {
+                WarpPoolManager.applyActiveToCore(prefs)
+                if (prefs.specialWarpMode) WarpPoolHolder.get(applicationContext).ensureRunning()
+            } catch (_: Throwable) { }
             mobile.Mobile.setProtocol(prefs.protocol)
             mobile.Mobile.setCustomSNI(prefs.customSni)
             // Патч 25: на ТВ всегда горячий резерв (parallel>=2), иначе обрыв = пауза без запасного.
@@ -694,10 +710,10 @@ private fun effectiveProtocol(): String {
                     else jlog("HEALTH_CHECK_OK: " + sum)
                 }
 
-                val deadDns = res.contains("DNS через туннель не ответил") ||
-                    res.contains("DNS through the tunnel")
-                val deadBase = res.contains("✘ Google") || res.contains("✘ Cloudflare") ||
-                    res.contains("нет SYN-ACK") || res.contains("no SYN-ACK")
+                // Патч 39: «DNS мёртв» — не меньше двух разных имён без ответа; «база мертва» — молчат и Google, и Cloudflare
+                // (раньше хватало любого «нет SYN-ACK» в любой строке, и единичный сбой одного хоста давал ложную тревогу)
+                val deadDns = res.lineSequence().count { it.trim().startsWith("✘") && (it.contains("DNS через туннель") || it.contains("DNS through the tunnel")) } >= 2
+                val deadBase = res.contains("✘ Google") && res.contains("✘ Cloudflare")
                 val available = Regex("""Доступно\s+(\d+)\s+из\s+(\d+)""").find(res)
                     ?: Regex("""Available\s+(\d+)\s+of\s+(\d+)""").find(res)
                 val okCount = available?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { it + tgDropped }
@@ -705,45 +721,61 @@ private fun effectiveProtocol(): String {
                 val mostlyDead = okCount != null && total != null && total >= 6 && okCount <= 4
 
                 // PATCH38: YouTube = www + медиа (googlevideo/ytimg). Критичен по всей системе при ytGate.
-                val tgDead = res.contains("✘ Telegram")
-                val ytDead = res.contains("✘ YouTube") ||
-                    res.contains("✘ Медиа YouTube") ||
-                    res.contains("✘ Видео YouTube") ||
-                    (res.contains("✘") && res.contains("googlevideo")) ||
-                    (res.contains("✘") && res.contains("ytimg"))
-                val waDead = res.contains("✘ WhatsApp")
-                val prefsStrict = try { prefs.specialWarpStrictGate } catch (_: Throwable) { true }
+                val resLines = res.lineSequence().map { it.trim() }.toList()
+                val tgDead = resLines.any { it.startsWith("✘ Telegram") }
+                val wwwBad = resLines.any { it.startsWith("✘ YouTube") }
+                val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
+                val imgBad = resLines.any { it.startsWith("✘ Медиа YouTube (ytimg)") }
+                val waDead = resLines.any { it.startsWith("✘ WhatsApp") }
+                // Патч 39: YouTube «мёртв», только если не отвечают ОБА медиа-хоста (проверка данными, TLS)
+                // либо www вместе с любым медиа-хостом. Один сбой DNS или потеря пакета на одном хосте — не приговор.
+                val ytBadNow = (gvBad && imgBad) || (wwwBad && (gvBad || imgBad))
+                val warm = tunnelUpSince > 0L && tnow - tunnelUpSince < 10_000L
+                if (ytBadNow && !warm) ytFailStreak++ else if (!ytBadNow) ytFailStreak = 0
+                if (ytBadNow && warm) {
+                    jlog("YT_CHECK: туннель только поднялся (${(tnow - tunnelUpSince) / 1000} с) — результат media-check не учитываю")
+                }
+                if (ytBadNow && !warm && ytFailStreak == 1) {
+                    jlog("YT_CHECK: media-check не прошёл (1/2) — перепроверю через 8 с, путь пока не трогаю")
+                    handler.postDelayed({
+                        pendingImmediateCheck = true
+                        maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                    }, 8_000)
+                }
+                // подтверждённый сбой: два подряд проверки, не в прогреве
+                val ytDead = ytBadNow && !warm && ytFailStreak >= 2
                 val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
                 val ytGateOn = try { prefs.ytGate } catch (_: Throwable) { true }
-                // Особый режим: только YouTube. Основной: при ytGate — тоже YouTube; иначе старые правила.
+                // Особый режим и «Проверка YouTube»: критичен подтверждённый сбой YouTube. Иначе — старые правила.
                 val serviceCritical = when {
                     inSpecial -> ytDead
                     ytGateOn -> ytDead
-                    else -> (tgDead && ytDead) || (tgDead && waDead)
+                    else -> (tgDead && ytBadNow) || (tgDead && waDead)
                 }
                 val critical = mostlyDead || (deadDns && deadBase) ||
                     (okCount != null && total != null && total >= 3 && okCount == 0) ||
                     serviceCritical
                 if (serviceCritical) {
-                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn ytDead=$ytDead tgDead=$tgDead → critical")
+                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn www=$wwwBad gv=$gvBad img=$imgBad tg=$tgDead streak=$ytFailStreak → critical")
                 }
 
-                // PATCH35: пишем метрики активного конфига пула
+                // Метрики и замена слота пула (только вне прогрева; провал слота — только подтверждённый)
                 try {
-                    if (inSpecial) {
-                        val rtt = try { /* last known */ 0 } catch (_: Throwable) { 0 }
-                        val coloNow = try { prefs.lastColo } catch (_: Throwable) { "" }
-                        val switched = WarpPoolHolder.manager?.onServiceCheckResult(
+                    if (inSpecial && !warm) {
+                        val switched = WarpPoolHolder.get(applicationContext).onServiceCheckResult(
                             okTg = !tgDead,
-                            okYt = !ytDead,
+                            okYt = !ytBadNow,
                             rttMs = try { prefs.lastPingMs } catch (_: Throwable) { 0 },
-                            colo = coloNow,
+                            colo = try { prefs.lastColo } catch (_: Throwable) { "" },
+                            confirmedFail = ytDead,
                         ) == true
                         if (switched) {
-                            jlog("SPECIAL_POOL: failover → новый активный конфиг")
-                            handler.post {
-                                performHeal("soft", manual = false, reason = "special pool failover")
-                            }
+                            jlog("SPECIAL_POOL: сбой YouTube подтверждён → слот заменён, перезапуск на следующем")
+                            lastForceRestartAt = System.currentTimeMillis()
+                            serviceFailStreak = 0
+                            ytFailStreak = 0
+                            handler.post { performHeal("soft", manual = false, reason = "special pool failover") }
+                            return@Thread
                         }
                     }
                 } catch (t: Throwable) {
@@ -821,6 +853,7 @@ private fun effectiveProtocol(): String {
     private fun performHeal(level: String, manual: Boolean, reason: String) {
         val prefs = Prefs(this)
         jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
+        tunnelUpSince = 0L
         try {
             when (level) {
                 "soft" -> {

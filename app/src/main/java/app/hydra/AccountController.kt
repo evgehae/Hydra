@@ -90,6 +90,15 @@ class AccountController(
         }
     }
 
+    /** Патч 39: регистрирует НОВЫЙ аккаунт для слота пула. Блокирующий: звать из фонового потока. "OK…" или "FAIL <вид>…". */
+    fun registerSlotBlocking(slotId: String, wg: Boolean): String =
+        try {
+            mobile.Mobile.setDNS(dnsProvider())
+            mobile.Mobile.registerSlotReport(dir, slotId, wg)
+        } catch (t: Throwable) {
+            "FAIL internal\n" + t.message
+        }
+
     fun exportWg(): String =
         try { mobile.Mobile.exportWireguardConfig(dir) } catch (t: Throwable) { "" }
 

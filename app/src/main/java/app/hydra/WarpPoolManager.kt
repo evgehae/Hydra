@@ -1,21 +1,34 @@
 package app.hydra
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Пул WARP-конфигов (PATCH36).
- * - В «Подробно» хранится текст .conf (Interface/Peer).
- * - Автоопрос round-robin по ВСЕМ слотам: временно активирует → ждёт проверку → возвращает primary.
+ * Пул WARP-слотов «Особых подключений» (патч 39).
+ *
+ * Слот теперь НАСТОЯЩИЙ: у него свой аккаунт WARP (файл slot_<id>.json в ядре, свой ключ) и свой «вкус»
+ * стратегий (тип → spec: wg:j4, wg:q3,q3r,h3, wg:s3, h3:*, h2:*). Ядро поднимается именно на аккаунте
+ * активного слота (mobile.setPoolSlot перед стартом). Раньше слоты были подписями в приложении,
+ * а ядро всегда запускало аккаунт №1 и одну и ту же стратегию.
+ *
+ * Жизненный цикл: слот провалил YouTube-проверку ДВА раза подряд (подтверждённый сбой) → слот и его аккаунт
+ * удаляются, активным становится лучший из оставшихся, а на место удалённого фоном создаётся новый слот
+ * (тип выбирается по накопленной статистике «какие типы в этой сети живут»). И так без конца.
+ *
+ * Менеджер живёт на уровне процесса (WarpPoolHolder.get), а не в Activity: пул работает и при закрытом приложении.
  */
 class WarpPoolManager(
     private val ctx: Context,
@@ -40,11 +53,10 @@ class WarpPoolManager(
         val active: Boolean = false,
         val createdAt: Long = System.currentTimeMillis(),
         val note: String = "",
-        /** Полный текст WireGuard/Amnezia конфига для «Подробно». */
+        /** Полный текст WireGuard/Amnezia конфига слота для «Подробно». */
         val confText: String = "",
     ) {
         fun score(): Double {
-            // PATCH37: главный вес — YouTube
             val svc = (if (okYt) 4.0 else 0.0) + (if (okTg) 0.5 else 0.0)
             val ratio = if (successes + fails == 0) 0.4
             else successes.toDouble() / (successes + fails)
@@ -76,10 +88,12 @@ class WarpPoolManager(
     @Volatile private var entries: List<Entry> = emptyList()
     @Volatile private var maintainJob: Job? = null
     @Volatile private var probing: Boolean = false
-    /** Пользовательский/основной активный — после probe всегда возвращаемся сюда (если жив). */
+    /** Основной активный слот: после опроса резерва возвращаемся на него. */
     @Volatile private var primaryId: String = ""
-    /** Слот, который сейчас специально опрашиваем. */
     @Volatile private var probeTargetId: String? = null
+    @Volatile private var replenishing: Boolean = false
+    @Volatile private var lastRestartAt: Long = 0L
+    private val maintainLock = Mutex()
     private var rrIndex: Int = 0
 
     val pool: List<Entry> get() = entries
@@ -93,6 +107,9 @@ class WarpPoolManager(
 
     init { load() }
 
+    // ---------------------------------------------------------------- хранение
+
+    @Synchronized
     fun load() {
         try {
             val arr = JSONArray(prefs.specialWarpPoolJson)
@@ -120,14 +137,14 @@ class WarpPoolManager(
             }
             entries = list
             if (primaryId.isEmpty()) {
-                primaryId = entries.firstOrNull { it.active }?.id
-                    ?: prefs.specialWarpActiveId
+                primaryId = entries.firstOrNull { it.active }?.id ?: prefs.specialWarpActiveId
             }
         } catch (_: Throwable) {
             entries = emptyList()
         }
     }
 
+    @Synchronized
     private fun save() {
         val arr = JSONArray()
         for (e in entries) {
@@ -154,25 +171,40 @@ class WarpPoolManager(
         prefs.specialWarpActiveId = entries.firstOrNull { it.active }?.id ?: ""
     }
 
+    private fun slotAccountId(id: String): String =
+        try { mobile.Mobile.slotAccountID(dir, id) } catch (_: Throwable) { "" }
+
+    private fun dropAccounts(list: List<Entry>) {
+        for (e in list) {
+            try { mobile.Mobile.deleteSlot(dir, e.id) } catch (_: Throwable) { }
+        }
+    }
+
+    // ---------------------------------------------------------------- запуск / остановка
+
+    /** Включает режим и запускает фоновое поддержание пула (создание, замена мёртвых). */
     fun enableAndBootstrap(onProgress: (String) -> Unit = {}) {
         prefs.specialWarpMode = true
+        startLoop(onProgress, firstDelayMs = 0L)
+    }
+
+    /** Вызывается службой при старте VPN: режим включён, а цикл не крутится (процесс перезапущен) — запустить. */
+    fun ensureRunning() {
+        if (!prefs.specialWarpMode) return
+        if (maintainJob?.isActive == true) return
+        startLoop({}, firstDelayMs = 4_000L)
+    }
+
+    private fun startLoop(onProgress: (String) -> Unit, firstDelayMs: Long) {
         maintainJob?.cancel()
         maintainJob = scope.launch(Dispatchers.IO) {
-            onProgress("Создаю первый конфиг…")
-            if (entries.isEmpty()) createOne(preferredType(), onProgress)
-            if (entries.none { it.active } && entries.isNotEmpty()) {
-                setActive(entries.first().id, asPrimary = true)
-            }
-            onProgress("Автоопрос пула…")
+            if (firstDelayMs > 0) delay(firstDelayMs)
             while (isActive && prefs.specialWarpMode) {
                 try {
-                    // PATCH38: без авто-опроса резервов (не мигаем интернет).
-                    // Только чистка мёртвых / дозаполнение. YT-check — у активного туннеля.
                     maintainOnce(onProgress)
                 } catch (_: Throwable) { }
                 val min = prefs.specialWarpCheckMin.coerceIn(0, 30)
-                val waitMs = if (min <= 0) 180_000L else min * 60_000L
-                delay(waitMs)
+                delay(if (min <= 0) 180_000L else min * 60_000L)
             }
         }
     }
@@ -185,57 +217,89 @@ class WarpPoolManager(
         maintainJob = null
     }
 
+    private fun restart(reason: String) {
+        if (!prefs.wantConnected) return
+        val now = System.currentTimeMillis()
+        if (now - lastRestartAt < 15_000L) return
+        lastRestartAt = now
+        try {
+            ContextCompat.startForegroundService(
+                ctx,
+                Intent(ctx, HydraVpnService::class.java)
+                    .setAction(HydraVpnService.ACTION_RESET)
+                    .putExtra("level", "soft")
+                    .putExtra("src", reason),
+            )
+        } catch (_: Throwable) { }
+    }
+
+    // ---------------------------------------------------------------- результаты проверок
+
     /**
      * Результат проверки сервисов текущего туннеля.
-     * Если идёт probe — пишем в probeTarget; иначе в active/primary.
-     * @return true если сменили active (failover).
+     * @param confirmedFail провал YouTube подтверждён (два media-check подряд, не в прогреве): только тогда слот
+     *   считается негодным — удаляется вместе с аккаунтом, активным становится следующий, на замену создаётся новый.
+     * @return true, если сменили активный слот (службе нужно перезапустить туннель).
      */
+    @Synchronized
     fun onServiceCheckResult(
         okTg: Boolean,
         okYt: Boolean,
         rttMs: Int,
         colo: String,
+        confirmedFail: Boolean = false,
     ): Boolean {
         load()
         val targetId = probeTargetId ?: active?.id ?: primaryId
         if (targetId.isBlank()) return false
+        // ядро ещё не поднято на этом слоте (работает по-старому): результат не его
+        if (probeTargetId == null && appliedSlot != targetId) return false
         val now = System.currentTimeMillis()
+        val countFail = confirmedFail || probeTargetId != null
+        var firstOk = false
         entries = entries.map { e ->
             if (e.id != targetId) e
             else {
-                // PATCH37: успех/провал конфига = YouTube
-                val ok = okYt
+                if (okYt && e.successes == 0) firstOk = true
                 e.copy(
                     okTg = okTg,
                     okYt = okYt,
                     rttMs = if (rttMs > 0) rttMs else e.rttMs,
                     colo = colo.ifBlank { e.colo },
-                    successes = if (ok) e.successes + 1 else e.successes,
-                    fails = if (!ok) e.fails + 1 else e.fails,
-                    lastOk = if (ok) now else e.lastOk,
+                    successes = if (okYt) e.successes + 1 else e.successes,
+                    fails = if (!okYt && countFail) e.fails + 1 else e.fails,
+                    lastOk = if (okYt) now else e.lastOk,
                     lastCheck = now,
-                    note = if (ok) "yt ok" else "yt fail (tg=$okTg)",
+                    note = if (okYt) "yt ok" else if (countFail) "yt fail (tg=$okTg)" else "yt сомнителен, перепроверка",
                 )
             }
         }
+        if (firstOk) entries.firstOrNull { it.id == targetId }?.let { noteType(it.type, true) }
         save()
         prefs.specialWarpLastStatus = if (okYt) "ok" else "fail"
-
-        // PATCH38: 1 fail YouTube → убрать слот и перейти на следующий
-        if (probeTargetId == null && !okYt) {
+        if (probeTargetId == null && confirmedFail && !okYt) {
             return failoverFrom(targetId, removeFailed = true)
         }
         return false
     }
 
+    /**
+     * Слот провалился: убрать его (и аккаунт в ядре), выбрать следующий, дозаполнить пул фоном.
+     * @return true, если есть на что переключиться.
+     */
+    @Synchronized
     fun failoverFrom(failedId: String, removeFailed: Boolean = true): Boolean {
         if (removeFailed) {
+            val gone = entries.firstOrNull { it.id == failedId }
+            if (gone != null) {
+                noteType(gone.type, false)
+                dropAccounts(listOf(gone))
+            }
             entries = entries.filter { it.id != failedId }
         }
-        val next = entries
-            .filter { it.okYt }
-            .maxByOrNull { it.score() }
+        val next = entries.filter { it.okYt }.maxByOrNull { it.score() }
             ?: entries.maxByOrNull { it.score() }
+        scheduleReplenish()
         if (next == null) {
             primaryId = ""
             save()
@@ -245,58 +309,49 @@ class WarpPoolManager(
         return true
     }
 
-    /**
-     * Опросить следующий слот (round-robin).
-     * Временно делает его active, просит restart VPN, ждёт проверку, возвращает primary.
-     */
+    // ---------------------------------------------------------------- опрос резервов (вручную)
+
+    /** Опросить следующий слот по кругу: временно активировать, перезапустить, дождаться проверки, вернуть основной. */
     suspend fun probeNextReserve(onProgress: (String) -> Unit = {}) {
         if (probing) return
         load()
-        if (entries.isEmpty()) return
         val list = entries
         if (list.isEmpty()) return
         rrIndex %= list.size
         val target = list[rrIndex]
         rrIndex = (rrIndex + 1) % list.size
-
         val restoreId = when {
             primaryId.isNotBlank() && entries.any { it.id == primaryId } -> primaryId
             else -> active?.id ?: target.id
         }
-        // если primary сам в очереди — просто ждём обычную проверку туннеля
         if (target.id == restoreId) {
-            onProgress("Опрос primary ${target.name} (текущий туннель)")
+            onProgress("Основной слот ${target.name} проверяется обычной проверкой туннеля")
             return
         }
-
         probing = true
         probeTargetId = target.id
-        onProgress("Проверяю резерв ${target.name}…")
+        onProgress("Проверяю слот ${target.name}…")
         setActive(target.id, asPrimary = false)
-        withContext(Dispatchers.Main) {
-            WarpPoolHolder.restartVpn?.invoke("probe ${target.name}")
-        }
-        // ждём connect + service check
-        delay(22_000)
+        lastRestartAt = 0L
+        restart("probe ${target.name}")
+        delay(24_000)
         load()
         probeTargetId = null
         probing = false
-        // вернуть primary
-        if (restoreId.isNotBlank()) {
+        if (restoreId.isNotBlank() && entries.any { it.id == restoreId }) {
             setActive(restoreId, asPrimary = true)
-            withContext(Dispatchers.Main) {
-                WarpPoolHolder.restartVpn?.invoke("restore $restoreId")
-            }
+            lastRestartAt = 0L
+            restart("restore")
             delay(3_000)
         }
         val t = entries.find { it.id == target.id }
         onProgress(
-            "Резерв ${target.name}: " + (t?.statusLabel() ?: "?") +
+            "Слот ${target.name}: " + (t?.statusLabel() ?: "?") +
                 " (TG ${if (t?.okTg == true) "✔" else "✘"} YT ${if (t?.okYt == true) "✔" else "✘"})"
         )
     }
 
-    /** Проверить все слоты по очереди (кнопка). Долго, но даёт полную картину. */
+    /** Проверить все слоты по очереди (кнопка). Долго: на каждый ~25 с, интернет может мигать. */
     suspend fun probeAll(onProgress: (String) -> Unit = {}) {
         load()
         val ids = entries.map { it.id }
@@ -308,133 +363,207 @@ class WarpPoolManager(
             probing = true
             probeTargetId = id
             setActive(id, asPrimary = false)
-            withContext(Dispatchers.Main) {
-                WarpPoolHolder.restartVpn?.invoke("probe-all $name")
-            }
-            delay(22_000)
+            lastRestartAt = 0L
+            restart("probe-all $name")
+            delay(24_000)
             load()
         }
         probeTargetId = null
         probing = false
-        if (restoreId.isNotBlank()) {
+        if (restoreId.isNotBlank() && entries.any { it.id == restoreId }) {
             setActive(restoreId, asPrimary = true)
-            withContext(Dispatchers.Main) {
-                WarpPoolHolder.restartVpn?.invoke("restore primary")
-            }
+            lastRestartAt = 0L
+            restart("restore primary")
         }
         onProgress("Полный опрос завершён")
     }
 
-    suspend fun maintainOnce(onProgress: (String) -> Unit = {}) {
-        load()
-        val now = System.currentTimeMillis()
-        val target = prefs.specialWarpPoolSize
-        val before = entries.size
-        val alive = entries.filter { e ->
-            if (e.id == primaryId || e.active) return@filter true
-            if (e.fails >= 3 && e.successes == 0 && e.lastCheck > 0) return@filter false
-            if (e.fails >= 5 && now - e.lastOk > 20 * 60_000L) return@filter false
-            if (e.fails >= 8) return@filter false
-            true
+    // ---------------------------------------------------------------- поддержание пула
+
+    private fun scheduleReplenish() {
+        if (replenishing || !prefs.specialWarpMode) return
+        replenishing = true
+        scope.launch(Dispatchers.IO) {
+            try {
+                delay(2_000)
+                maintainOnce { }
+            } catch (_: Throwable) {
+            } finally {
+                replenishing = false
+            }
         }
-        if (alive.size != before) {
-            entries = alive
+    }
+
+    /**
+     * Один проход: убрать слоты прошлых патчей без аккаунта, вычистить безнадёжные, дозаполнить до целевого размера
+     * НОВЫМИ аккаунтами (по одному, с паузой: у Cloudflare есть лимит регистраций), убедиться, что ядро на активном слоте.
+     */
+    suspend fun maintainOnce(onProgress: (String) -> Unit = {}) {
+        maintainLock.withLock {
+            load()
+            val now = System.currentTimeMillis()
+
+            // 1) слоты патчей 33–38 были только подписями: аккаунта в ядре у них нет
+            val legacy = entries.filter { slotAccountId(it.id).isEmpty() }
+            if (legacy.isNotEmpty()) {
+                entries = entries.filter { e -> legacy.none { it.id == e.id } }
+                if (legacy.any { it.id == primaryId }) primaryId = ""
+                onProgress("Убрано старых слотов без аккаунта: ${legacy.size}")
+            }
+
+            // 2) безнадёжные резервы
+            val before = entries
+            entries = entries.filter { e ->
+                if (e.id == primaryId || e.active) return@filter true
+                if (e.fails >= 3 && e.successes == 0) return@filter false
+                if (e.fails >= 5 && now - e.lastOk > 20 * 60_000L) return@filter false
+                true
+            }
+            val removed = before.filter { b -> entries.none { it.id == b.id } }
+            if (removed.isNotEmpty()) {
+                dropAccounts(removed)
+                removed.forEach { noteType(it.type, false) }
+                onProgress("Удалено мёртвых слотов: ${removed.size}")
+            }
+            if (entries.none { it.active } && entries.isNotEmpty()) {
+                setActive(entries.maxByOrNull { it.score() }!!.id, asPrimary = true)
+            } else {
+                save()
+            }
+
+            // 3) дозаполнение настоящими аккаунтами
+            val target = prefs.specialWarpPoolSize
+            var created = 0
+            var failures = 0
+            while (entries.size < target && created < 3 && failures < 2 && prefs.specialWarpMode) {
+                val e = createOne(preferredType(), onProgress)
+                if (e == null) {
+                    failures++
+                    delay(8_000)
+                } else {
+                    created++
+                    delay(6_000)
+                }
+            }
             if (entries.none { it.active } && entries.isNotEmpty()) {
                 setActive(entries.maxByOrNull { it.score() }!!.id, asPrimary = true)
             }
-            save()
-            onProgress("Удалено мёртвых: ${before - alive.size}")
-        }
-        // дописать confText, если пусто (слоты со старого патча)
-        var filled = false
-        entries = entries.map { e ->
-            if (e.confText.isNotBlank()) e
-            else {
-                val conf = try { account.exportWg() } catch (_: Throwable) { "" }
-                if (conf.isBlank()) e
-                else {
-                    filled = true
-                    val ep = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
-                        .find(conf)?.groupValues?.getOrNull(1).orEmpty()
-                    e.copy(confText = conf, endpoint = e.endpoint.ifBlank { ep })
-                }
-            }
-        }
-        if (filled) save()
 
-        val need = target - entries.size
-        if (need > 0) {
-            onProgress("Создаю резервы: +$need")
-            repeat(need) {
-                createOne(preferredType(), onProgress)
-                delay(800)
+            // 4) ядро должно работать на активном слоте
+            val act = active
+            if (act != null && appliedSlot != act.id && !probing) {
+                restart("слот ${act.name} готов")
             }
         }
-        save()
     }
 
+    // ---------------------------------------------------------------- статистика типов
+
+    private fun typeStats(): JSONObject =
+        try { JSONObject(prefs.specialWarpTypeStats) } catch (_: Throwable) { JSONObject() }
+
+    private fun noteType(type: String, ok: Boolean) {
+        try {
+            val st = typeStats()
+            val o = st.optJSONObject(type) ?: JSONObject()
+            val key = if (ok) "ok" else "fail"
+            o.put(key, o.optInt(key) + 1)
+            if (o.optInt("ok") + o.optInt("fail") > 40) { // забывание: условия сети меняются
+                o.put("ok", o.optInt("ok") / 2)
+                o.put("fail", o.optInt("fail") / 2)
+            }
+            st.put(type, o)
+            prefs.specialWarpTypeStats = st.toString()
+        } catch (_: Throwable) { }
+    }
+
+    /** Тип нового слота: чаще берём то, что в этой сети живёт, но разнообразие сохраняем. */
     private fun preferredType(): String {
         val types = prefs.specialWarpTypes.split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .ifEmpty { listOf("amnezia", "amnezia_quic", "masque_h3", "wireguard") }
-        val counts = types.associateWith { t -> entries.count { it.type == t } }
-        return counts.minByOrNull { it.value }?.key ?: types.first()
+            .ifEmpty { listOf("amnezia", "amnezia_quic", "amnezia_stun", "masque_h3", "wireguard") }
+        val st = typeStats()
+        return types.maxByOrNull { t ->
+            val o = st.optJSONObject(t)
+            val ok = o?.optInt("ok") ?: 0
+            val f = o?.optInt("fail") ?: 0
+            val rate = (ok + 1.0) / (ok + f + 2.0)
+            rate / (1.0 + entries.count { it.type == t })
+        } ?: types.first()
     }
 
+    private fun nextName(): String {
+        val max = entries.mapNotNull { it.name.removePrefix("WARP-").toIntOrNull() }.maxOrNull() ?: 0
+        return "WARP-${max + 1}"
+    }
+
+    // ---------------------------------------------------------------- создание / управление
+
+    /** Создаёт слот с НОВЫМ аккаунтом WARP (регистрация синхронная; при лимите Cloudflare ждёт и повторяет). */
     suspend fun createOne(type: String, onProgress: (String) -> Unit = {}): Entry? =
         withContext(Dispatchers.IO) {
-            onProgress("Регистрирую $type…")
-            try {
-                when (type) {
-                    "masque_h3", "masque_h2" -> account.ensureAll()
-                    else -> account.registerWg()
-                }
-                // текст конфига для «Подробно»
-                var conf = try { account.exportWg() } catch (_: Throwable) { "" }
-                if (conf.isBlank()) {
-                    conf = try { account.export() } catch (_: Throwable) { "" }
-                }
-                val endpoint = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
-                    .find(conf)?.groupValues?.getOrNull(1).orEmpty()
-                val id = UUID.randomUUID().toString().take(8)
-                val name = "WARP-${entries.size + 1}"
-                val e = Entry(
+            onProgress("Регистрирую ${typeLabel(type)}…")
+            val id = UUID.randomUUID().toString().replace("-", "").take(8)
+            val wg = !type.startsWith("masque")
+            var rep = account.registerSlotBlocking(id, wg)
+            var tries = 0
+            while (!rep.startsWith("OK") && rep.contains("rate_limited") && tries < 2) {
+                tries++
+                onProgress("Лимит регистраций, жду 25 с…")
+                delay(25_000)
+                rep = account.registerSlotBlocking(id, wg)
+            }
+            if (!rep.startsWith("OK")) {
+                onProgress("Ошибка ${typeLabel(type)}: " + rep.lineSequence().firstOrNull().orEmpty())
+                return@withContext null
+            }
+            val conf = try { mobile.Mobile.exportSlotConfig(dir, id) } catch (_: Throwable) { "" }
+            val endpoint = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
+                .find(conf)?.groupValues?.getOrNull(1).orEmpty()
+            val created = synchronized(this@WarpPoolManager) {
+                val ne = Entry(
                     id = id,
                     type = type,
-                    name = name,
+                    name = nextName(),
                     endpoint = endpoint,
                     active = entries.isEmpty(),
                     note = "создан, ждёт проверки",
                     confText = conf,
                 )
-                entries = entries + e
-                if (e.active) setActive(e.id, asPrimary = true)
-                else save()
-                onProgress("Готово: $name ($type)")
-                e
-            } catch (t: Throwable) {
-                onProgress("Ошибка $type: ${t.message}")
-                null
+                entries = entries + ne
+                if (ne.active) setActive(ne.id, asPrimary = true) else save()
+                ne
             }
+            onProgress("Готово: ${created.name} (${typeLabel(type)})")
+            created
         }
 
+    @Synchronized
     fun setActive(id: String, asPrimary: Boolean = true) {
         entries = entries.map { it.copy(active = it.id == id) }
         if (asPrimary) primaryId = id
         save()
     }
 
+    @Synchronized
     fun remove(id: String) {
+        val gone = entries.firstOrNull { it.id == id } ?: return
         entries = entries.filter { it.id != id }
+        dropAccounts(listOf(gone))
         if (primaryId == id) primaryId = ""
         if (entries.none { it.active } && entries.isNotEmpty()) {
             setActive(entries.maxByOrNull { it.score() }!!.id, asPrimary = true)
+        } else {
+            save()
         }
-        save()
+        if (gone.active) restart("слот ${gone.name} удалён")
+        scheduleReplenish()
     }
 
+    @Synchronized
     fun clear() {
+        dropAccounts(entries)
         entries = emptyList()
         primaryId = ""
         save()
@@ -443,9 +572,49 @@ class WarpPoolManager(
     fun entry(id: String): Entry? = entries.firstOrNull { it.id == id }
 
     companion object {
+        /** Слот, на котором ядро реально поднято сейчас (ставится в applyActiveToCore при старте туннеля). */
+        @Volatile var appliedSlot: String = ""
+
+        /** «Вкус» стратегий для типа слота: семейство и псевдонимы (см. mobile/slot.go: slotMatch). */
+        fun specFor(type: String): String = when (type) {
+            "amnezia" -> "wg:j4"
+            "amnezia_quic" -> "wg:q3,q3r,h3"
+            "amnezia_stun" -> "wg:s3"
+            "wireguard" -> "wg:*"
+            "masque_h3" -> "h3:*"
+            "masque_h2" -> "h2:*"
+            else -> ""
+        }
+
+        /**
+         * Сообщает ядру, на каком слоте подниматься. Служба вызывает это перед каждым стартом туннеля.
+         * Режим выключен или слота нет — обычная работа (глобальные аккаунты, все стратегии).
+         */
+        fun applyActiveToCore(prefs: Prefs) {
+            var id = ""
+            var spec = ""
+            if (prefs.specialWarpMode) {
+                try {
+                    val want = prefs.specialWarpActiveId
+                    val arr = JSONArray(prefs.specialWarpPoolJson)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        if (want.isNotEmpty() && o.optString("id") == want) {
+                            id = want
+                            spec = specFor(o.optString("type"))
+                            break
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
+            appliedSlot = id
+            try { mobile.Mobile.setPoolSlot(id, spec) } catch (_: Throwable) { }
+        }
+
         fun typeLabel(t: String): String = when (t) {
             "amnezia" -> "AmneziaWG"
             "amnezia_quic" -> "AmneziaWG + QUIC"
+            "amnezia_stun" -> "AmneziaWG + STUN"
             "masque_h3" -> "MASQUE HTTP/3"
             "masque_h2" -> "MASQUE HTTP/2"
             "wireguard" -> "WireGuard"

@@ -92,15 +92,8 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val account = remember { AccountController(ctx.applicationContext, ctx.filesDir.absolutePath, scope) { systemDns(ctx) } }
-    val warpPool = remember {
-        WarpPoolManager(
-            ctx.applicationContext,
-            ctx.filesDir.absolutePath,
-            scope,
-            prefs,
-            account
-        )
-    }
+    // Патч 39: пул — процессный синглтон (живёт и при закрытом приложении)
+    val warpPool = remember { WarpPoolHolder.get(ctx.applicationContext) }
     // PATCH35: сервис пишет метрики в пул
     val vpn = remember { VpnController(ctx.applicationContext, scope) }
     androidx.compose.runtime.DisposableEffect(warpPool, vpn) {
@@ -111,7 +104,6 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
             }
         }
         onDispose {
-            if (WarpPoolHolder.manager === warpPool) WarpPoolHolder.manager = null
             WarpPoolHolder.restartVpn = null
         }
     }
