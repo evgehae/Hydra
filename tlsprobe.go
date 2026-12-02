@@ -26,6 +26,9 @@ import (
 // Сколько байт ответа сервера считаем доказательством живого канала: больше одного сегмента (MSS 1240).
 const tlsProbeWant = 1400
 
+// Размер ClientHello с padding: TCP-сегмент ≈1240 байт вместе с заголовками при MTU туннеля 1280.
+const probeHelloSize = 1200
+
 type tcpSeg struct {
 	seq, ack uint32
 	flags    byte
@@ -115,18 +118,32 @@ func probeClientHello(sni string) []byte {
 	ext = append(ext, 0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20)
 	ext = append(ext, key...)
 
-	body := []byte{0x03, 0x03}
-	body = append(body, random...)
-	body = append(body, 32)
-	body = append(body, sid...)
-	body = append(body, 0x00, 0x0e, 0x13, 0x01, 0x13, 0x02, 0x13, 0x03, 0xc0, 0x2b, 0xc0, 0x2f, 0xcc, 0xa9, 0xcc, 0xa8)
-	body = append(body, 0x01, 0x00)
-	body = append(body, byte(len(ext)>>8), byte(len(ext)))
-	body = append(body, ext...)
-	hs := []byte{0x01, byte(len(body) >> 16), byte(len(body) >> 8), byte(len(body))}
-	hs = append(hs, body...)
-	rec := []byte{0x16, 0x03, 0x01, byte(len(hs) >> 8), byte(len(hs))}
-	return append(rec, hs...)
+	build := func(pad int) []byte {
+		e := ext
+		if pad >= 0 {
+			// padding (RFC 7685): добиваем ClientHello почти до полного размера, чтобы проверить и крупные пакеты
+			// В ОБРАТНУЮ сторону (раньше уходил маленький пакет, и дыру по MTU вверх проба не видела)
+			e = append(append([]byte(nil), ext...), 0x00, 0x15, byte(pad>>8), byte(pad))
+			e = append(e, make([]byte, pad)...)
+		}
+		body := []byte{0x03, 0x03}
+		body = append(body, random...)
+		body = append(body, 32)
+		body = append(body, sid...)
+		body = append(body, 0x00, 0x0e, 0x13, 0x01, 0x13, 0x02, 0x13, 0x03, 0xc0, 0x2b, 0xc0, 0x2f, 0xcc, 0xa9, 0xcc, 0xa8)
+		body = append(body, 0x01, 0x00)
+		body = append(body, byte(len(e)>>8), byte(len(e)))
+		body = append(body, e...)
+		hs := []byte{0x01, byte(len(body) >> 16), byte(len(body) >> 8), byte(len(body))}
+		hs = append(hs, body...)
+		rec := []byte{0x16, 0x03, 0x01, byte(len(hs) >> 8), byte(len(hs))}
+		return append(rec, hs...)
+	}
+	hello := build(-1)
+	if len(hello) < probeHelloSize-4 {
+		hello = build(probeHelloSize - len(hello) - 4)
+	}
+	return hello
 }
 
 // tlsProbe — состояние одной TLS-пробы; пакеты из туннеля попадают сюда через attemptDev.WritePacket.

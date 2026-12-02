@@ -198,6 +198,10 @@ func (e *Engine) readTun() {
 			}
 			continue
 		}
+		if r := noteAppOut(buf[:n]); r != nil {
+			e.tun.Write(r) // блок QUIC: приложение сразу получает «порт недоступен» и уходит на TCP
+			continue
+		}
 		if r := dnsOverrideReply(buf[:n]); r != nil {
 			e.tun.Write(r) // ответ на DNS-запрос из карты Гидры, в туннель такой запрос не уходит
 			continue
@@ -329,6 +333,7 @@ func (d *attemptDev) WritePacket(pkt []byte) error {
 	if atomic.LoadInt32(&d.active) != 1 {
 		return nil // резервный туннель трафик приложений не пропускает
 	}
+	noteAppIn(pkt)
 	atomic.AddUint64(&d.e.rx, uint64(len(pkt)))
 	_, err := d.e.tun.Write(pkt)
 	return err
