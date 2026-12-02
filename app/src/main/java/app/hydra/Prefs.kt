@@ -291,6 +291,30 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("special_warp_check_min", 3).coerceIn(0, 30)
         set(v) { sp.edit().putInt("special_warp_check_min", v.coerceIn(0, 30)).apply() }
 
+    /** Патч 40: принудительно блокировать QUIC (UDP/443) приложений — YouTube уходит на TCP. */
+    var quicForce: Boolean
+        get() = sp.getBoolean("quic_force", false)
+        set(v) { sp.edit().putBoolean("quic_force", v).apply() }
+
+    /** Патч 40: сети, где Гидра сама включила блок QUIC (QUIC уходил без ответа). Хранится 24 ч: "ключ@время;…". */
+    fun quicBlockActive(key: String): Boolean {
+        if (key.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        return (sp.getString("quic_block_nets", "") ?: "").split(";").any {
+            val p = it.split("@")
+            p.size == 2 && p[0] == key && now - (p[1].toLongOrNull() ?: 0L) < 24L * 3600_000L
+        }
+    }
+
+    fun addQuicBlock(key: String) {
+        val cur = (sp.getString("quic_block_nets", "") ?: "").split(";").filter { it.isNotEmpty() && !it.startsWith("$key@") }
+        sp.edit().putString("quic_block_nets", (cur + "$key@${System.currentTimeMillis()}").joinToString(";")).apply()
+    }
+
+    fun clearQuicBlocks() {
+        sp.edit().remove("quic_block_nets").apply()
+    }
+
     /** Патч 39: статистика типов слотов (JSON: тип → {ok, fail}) — какие типы в этой сети живут. */
     var specialWarpTypeStats: String
         get() = sp.getString("special_warp_type_stats", "{}") ?: "{}"

@@ -125,6 +125,7 @@ fun AdvancedScreen(
     var ep by remember { mutableStateOf(prefs.customEndpoint) }
     var proto by remember { mutableStateOf(prefs.protocol) }
     var ytGate by remember { mutableStateOf(prefs.ytGate) }
+    var quicForce by remember { mutableStateOf(prefs.quicForce) }
     var rotate by remember { mutableStateOf(prefs.rotate) }
     var channel by remember { mutableStateOf(prefs.channel) }
     var lang by remember { mutableStateOf(prefs.lang) }
@@ -231,6 +232,13 @@ fun AdvancedScreen(
             "Для Android ТВ, где Telegram нет: если YouTube не доходит, Гидра сама выберет другой путь. На ТВ включено по умолчанию, проверка Telegram — выключена.", ytGate) {
             ytGate = it
             prefs.ytGate = it
+        }
+        SettingSwitchRow("Блокировать QUIC (UDP 443)",
+            "YouTube и другие приложения пойдут по TCP вместо QUIC. Включи, если на Wi-Fi YouTube «серый» при зелёном статусе. Гидра сама включает блок на 24 ч, если замечает, что QUIC уходит без ответа.", quicForce) {
+            quicForce = it
+            prefs.quicForce = it
+            if (!it) prefs.clearQuicBlocks()
+            try { mobile.Mobile.setBlockQuic(it) } catch (_: Throwable) { }
         }
         SettingSwitchRow(stringResource(R.string.adv_tg), stringResource(R.string.adv_tg_sub), tgGate) {
             tgGate = it

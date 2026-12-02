@@ -352,6 +352,8 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setColoPolicy(prefs.blockedColos, prefs.allowColos)
             mobile.Mobile.setFallback(prefs.fallbackAny)
             // Патч 39: «Особое подключение» — ядро поднимается на аккаунте и «вкусе» активного слота пула
+            // Патч 40: блок QUIC (вручную или выставленный Гидрой для этой сети)
+            try { mobile.Mobile.setBlockQuic(prefs.quicForce || prefs.quicBlockActive(currentNetKey())) } catch (_: Throwable) { }
             try {
                 WarpPoolManager.applyActiveToCore(prefs)
                 if (prefs.specialWarpMode) WarpPoolHolder.get(applicationContext).ensureRunning()
@@ -651,6 +653,10 @@ private fun effectiveProtocol(): String {
             private fun push() {
                 handler.postDelayed({
                     try { mobile.Mobile.setNetKey(currentNetKey()) } catch (t: Throwable) { }
+                    try {
+                        val pq = Prefs(this@HydraVpnService)
+                        mobile.Mobile.setBlockQuic(pq.quicForce || pq.quicBlockActive(currentNetKey()))
+                    } catch (t: Throwable) { }
                 }, 300)
             }
             override fun onAvailable(network: Network) { jlog("📶 сеть появилась: " + describeNet(network)); push() }
@@ -670,6 +676,41 @@ private fun effectiveProtocol(): String {
      * Self-heal: проверка реального пути через туннель + лестница восстановления.
      * Журнал: HEALTH_CHECK_*, TUNNEL_DEGRADED, RECOVERY_*, TUN_RECREATED, CACHE_CLEARED.
      */
+    private var lastAppStats = LongArray(4)
+    private var quicDeadStreak = 0
+
+    /**
+     * Патч 40: пассивный контроль трафика приложений. Проба ходит по TCP маленькими пакетами, а YouTube — по QUIC
+     * (UDP/443) крупными; на Wi-Fi это расходилось («ок», а видео нет). Если приложения шлют QUIC, а ответов почти
+     * нет два окна подряд — включаем блок QUIC для этой сети (на 24 ч): приложение получает «порт недоступен»
+     * и сразу переходит на TCP.
+     */
+    private fun watchQuic(prefs: Prefs) {
+        val v = try { mobile.Mobile.appTrafficStats().split(",").map { it.trim().toLong() } } catch (_: Throwable) { return }
+        if (v.size < 4) return
+        val prev = lastAppStats
+        lastAppStats = longArrayOf(v[0], v[1], v[2], v[3])
+        val dOut = v[0] - prev[0]
+        val dIn = v[1] - prev[1]
+        val dSyn = v[2] - prev[2]
+        val dSynAck = v[3] - prev[3]
+        if (dOut < 0 || dIn < 0 || prefs.quicForce) return
+        val key = currentNetKey()
+        if (prefs.quicBlockActive(key)) return
+        if (dOut >= 25 && dIn * 10 <= dOut) {
+            quicDeadStreak++
+            jlog("QUIC_WATCH: приложения отправили $dOut пакетов UDP/443, ответов $dIn (TCP SYN $dSyn → SYN-ACK $dSynAck), подряд: $quicDeadStreak")
+            if (quicDeadStreak >= 2) {
+                prefs.addQuicBlock(key)
+                try { mobile.Mobile.setBlockQuic(true) } catch (_: Throwable) { }
+                quicDeadStreak = 0
+                jlog("QUIC_BLOCK: QUIC в сети $key не возвращается — включаю блок UDP/443 на 24 ч, YouTube перейдёт на TCP")
+            }
+        } else if (dOut >= 5) {
+            quicDeadStreak = 0
+        }
+    }
+
     @Volatile private var serviceCheckRunning = false
     @Volatile private var lastHealthSig = ""
     @Volatile private var lastHealthLogAt = 0L
@@ -722,6 +763,7 @@ private fun effectiveProtocol(): String {
 
                 // PATCH38: YouTube = www + медиа (googlevideo/ytimg). Критичен по всей системе при ytGate.
                 val resLines = res.lineSequence().map { it.trim() }.toList()
+                try { watchQuic(prefs) } catch (_: Throwable) { }
                 val tgDead = resLines.any { it.startsWith("✘ Telegram") }
                 val wwwBad = resLines.any { it.startsWith("✘ YouTube") }
                 val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
