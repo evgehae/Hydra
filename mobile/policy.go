@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -273,4 +274,13 @@ func currentRotate() bool {
 	polMu.Lock()
 	defer polMu.Unlock()
 	return !polRotateOff
+}
+
+// SetBlockQuic: блокировать QUIC (UDP/443) приложений. Применяется сразу, перезапуск не нужен.
+func SetBlockQuic(on bool) { hydra.SetBlockQUIC(on) }
+
+// AppTrafficStats: "udpOut,udpIn,synOut,synAckIn" — счётчики трафика приложений на порт 443 (нарастающие).
+func AppTrafficStats() string {
+	a, b, c, d := hydra.AppStats()
+	return fmt.Sprintf("%d,%d,%d,%d", a, b, c, d)
 }
