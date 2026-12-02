@@ -36,6 +36,24 @@ func StartTunnel(dir string, tunFd int) string {
 	macc, _ := hydra.LoadAccount(accountPath(dir))
 	wacc, _ := hydra.LoadAccount(wgPath(dir))
 	wacc2, _ := hydra.LoadAccount(wg2Path(dir))
+	// Патч 39: слот пула — свой аккаунт и «вкус» стратегий (если слота нет или файл пропал — обычный режим)
+	var sacc *hydra.Account
+	slotName, slotSpec := currentSlot()
+	if slotName != "" && slotIDRe.MatchString(slotName) {
+		sacc, _ = hydra.LoadAccount(slotPath(dir, slotName))
+		if sacc != nil {
+			if sacc.Kind == "wg" {
+				wacc, wacc2 = sacc, nil
+			} else {
+				macc = sacc
+			}
+		} else {
+			hydra.Logf("слот %s: аккаунт не найден, работаю в обычном режиме", slotName)
+			slotSpec = ""
+		}
+	} else {
+		slotSpec = ""
+	}
 	if macc == nil && wacc == nil {
 		return "нет аккаунта WARP"
 	}
@@ -94,7 +112,7 @@ func StartTunnel(dir string, tunFd int) string {
 	onlyMasque := currentProtocol() == "masque" && len(mS) > 0
 	onlyWG := currentProtocol() == "wg" && len(wS) > 0
 	allow := func(s hydra.Strategy) bool {
-		return !(onlyMasque && s.Transport != "masque") && !(onlyWG && s.Transport != "wg")
+		return !(onlyMasque && s.Transport != "masque") && !(onlyWG && s.Transport != "wg") && slotMatch(slotSpec, s.ID)
 	}
 	switch currentProtocol() {
 	case "masque":
@@ -107,6 +125,21 @@ func StartTunnel(dir string, tunFd int) string {
 		}
 	}
 	strategies = hydra.Interleave(mS, wS, 3)
+	if slotSpec != "" {
+		var only []hydra.Strategy
+		for _, st := range strategies {
+			if slotMatch(slotSpec, st.ID) {
+				only = append(only, st)
+			}
+		}
+		if len(only) > 0 {
+			strategies = only
+			hydra.Logf("слот %s (%s): стратегий %d", slotName, slotSpec, len(only))
+		} else {
+			hydra.Logf("слот %s: под «%s» нет стратегий — беру все", slotName, slotSpec)
+			slotSpec = ""
+		}
+	}
 	runner := func(ctx context.Context, d hydra.PacketDevice, s hydra.Strategy) error {
 		r := runners[s.Transport]
 		if r == nil {
@@ -115,6 +148,9 @@ func StartTunnel(dir string, tunFd int) string {
 		return r(ctx, d, s)
 	}
 	acc := primaryAccount(dir)
+	if sacc != nil {
+		acc = sacc
+	}
 	ip := net.ParseIP(strings.Split(acc.AddrV4, "/")[0])
 	if ip == nil {
 		return "в аккаунте нет IPv4-адреса"
