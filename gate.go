@@ -2,6 +2,7 @@ package hydra
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"time"
@@ -199,7 +200,17 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 			continue
 		}
 		softTotal++
-		_, err = dev.tcpProbeTo(actx, ip, 443, 2*time.Second)
+		if strings.Contains(t.host, "googlevideo") {
+			// Патч 39: YouTube = медиа-путь с данными (TLS до googlevideo или ytimg), не только SYN
+			if ok, note := dev.mediaPathOK(actx, t.host, "i.ytimg.com"); ok {
+				err = nil
+				Logf("   медиа YouTube: %s", note)
+			} else {
+				err = errors.New("медиа-канал не отдаёт данные: " + note)
+			}
+		} else {
+			_, err = dev.tcpProbeTo(actx, ip, 443, 2*time.Second)
+		}
 		if actx.Err() != nil {
 			return
 		}

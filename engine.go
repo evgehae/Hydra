@@ -232,6 +232,7 @@ type attemptDev struct {
 	stats   atomic.Value  // func() string: дополнительные счётчики клиента туннеля (например WireGuard)
 	tcpMu   sync.Mutex    // одновременно идёт одна TCP-проба
 	tcpSt   atomic.Value  // tcpProbeState
+	tlsp    atomic.Pointer[tlsProbe] // активная TLS-проба медиа-пути (патч 39)
 }
 
 type tcpProbeState struct {
@@ -313,6 +314,9 @@ func (d *attemptDev) WritePacket(pkt []byte) error {
 	}
 	if id, res, ok := ParseAReply(pkt, d.port+1); ok {
 		d.e.deliver(id, res)
+		return nil
+	}
+	if tp := d.tlsp.Load(); tp != nil && tp.feed(pkt) {
 		return nil
 	}
 	if st, _ := d.tcpSt.Load().(tcpProbeState); st.dst != nil && ParseTCPSynAckFrom(pkt, st.dst, st.dport, st.sport, st.seq+1) {

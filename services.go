@@ -72,6 +72,21 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 		if _, oerr := resolveV4(ctx, t.host); oerr != nil {
 			fmt.Fprintf(&b, "  ℹ %s: DNS оператора не отдаёт адрес (%v), через туннель адрес есть: имя блокируется на DNS оператора, внутри VPN это не мешает\n", t.name, oerr)
 		}
+		if strings.Contains(t.host, "googlevideo") || strings.Contains(t.host, "ytimg") {
+			// Патч 39: медиа-хосты проверяем данными (TLS ClientHello → ответ сервера), а не только SYN
+			rtt, n, perr := d.tlsProbeTo(ctx, tip, t.host, 3500*time.Millisecond)
+			if perr != nil && ctx.Err() == nil {
+				time.Sleep(300 * time.Millisecond)
+				rtt, n, perr = d.tlsProbeTo(ctx, tip, t.host, 3500*time.Millisecond)
+			}
+			if perr == nil {
+				okN++
+				fmt.Fprintf(&b, "  ✔ %s (%s → %s) TLS %d Б за %d мс\n", t.name, t.host, tip.String(), n, rtt.Milliseconds())
+			} else {
+				fmt.Fprintf(&b, "  ✘ %s (%s → %s): %v\n", t.name, t.host, tip.String(), perr)
+			}
+			continue
+		}
 		rtt, err := d.tcpProbeTo(ctx, tip, 443, 2500*time.Millisecond)
 		if err == nil {
 			okN++
