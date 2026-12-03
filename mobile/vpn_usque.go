@@ -147,6 +147,7 @@ func StartTunnel(dir string, tunFd int) string {
 		}
 		return r(ctx, d, s)
 	}
+	hydra.SetSlotLocked(slotSpec != "")
 	acc := primaryAccount(dir)
 	if sacc != nil {
 		acc = sacc
