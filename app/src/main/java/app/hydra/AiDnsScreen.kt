@@ -80,21 +80,30 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         if (busy) return
         busy = true
         status = "Проверяю серверы…"
-        AiDns.probeAllAndSave(ctx, enabledSvc, onProgress = { d, t -> status = "Проверено $d из $t…" }) { sorted ->
-            probes = sorted
-            val best = AiDns.pickBest(sorted)
-            if (best != null) { providerId = best.id; prefs.aiDnsProvider = best.id }
-            if (on) {
-                val out = AiDns.applyProbes(ctx, sorted, enabledSvc, providerId)
+        AiDns.findBestAndApply(ctx) { msg ->
+            status = msg
+            providerId = prefs.aiDnsProvider.ifBlank { providerId }
+            probes = AiDns.sortedProbes(AiDns.loadProbes(ctx))
+            tick++
+            busy = false
+        }
+    }
+
+    // Патч 42: скан живёт в AiDns — экран только показывает его состояние (в том числе после возврата с главного экрана)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val r = AiDns.scanRunning
+            if (r) {
+                busy = true
+                status = "Проверено ${AiDns.scanDone} из ${AiDns.scanTotal}…"
+            } else if (busy) {
                 busy = false
-                status = out.message
-                if (out.ov != null && out.needRestart) vpn.restartIfActive()
-                AiDns.makeSnapshot(ctx)
-            } else {
-                busy = false
-                status = if (best != null) "Лучший: ${best.title}. Включи переключатель «Обход ИИ»." else
-                    "Ни один сервер сейчас не открывает ИИ. Нажми «Обновить список» или добавь свой сервер."
+                probes = AiDns.sortedProbes(AiDns.loadProbes(ctx))
+                providerId = prefs.aiDnsProvider.ifBlank { providerId }
+                if (AiDns.scanMessage.isNotBlank()) status = AiDns.scanMessage
+                tick++
             }
+            delay(500)
         }
     }
 
@@ -268,8 +277,8 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
                 if (providerId == p.id) Text("✓", color = MaterialTheme.colorScheme.primary)
                 else TextButton(onClick = {
                     providerId = p.id
-                    prefs.aiDnsProvider = p.id
-                    if (on) turnOn(p.id)
+                    status = "Применяю ${p.title}…"
+                    AiDns.selectProvider(ctx, p.id) { m -> status = m; tick++ }
                 }) { Text("основной") }
                 if (p.custom) TextButton(onClick = { AiDns.removeCustom(ctx, p.id); tick++ }) { Text("✕") }
             }
@@ -390,6 +399,13 @@ fun AiStatusRow(prefs: Prefs, active: Boolean) {
             delay(60_000)
         }
     }
+    var scanText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            scanText = if (AiDns.scanRunning) "Поиск лучшего сервера: ${AiDns.scanDone}/${AiDns.scanTotal}…" else ""
+            delay(700)
+        }
+    }
     if (!prefs.aiDnsEnabled) return
     val dot = if (!active) Color(0xFF757575) else when (h.state) {
         1 -> Color(0xFF43A047)
@@ -404,7 +420,7 @@ fun AiStatusRow(prefs: Prefs, active: Boolean) {
             Column {
                 Text("Обход ИИ", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (!active) "VPN выключен" else h.text,
+                    if (!active) "VPN выключен" else (if (scanText.isNotEmpty()) scanText + "\n" else "") + h.text,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

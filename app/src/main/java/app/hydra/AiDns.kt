@@ -1239,7 +1239,7 @@ object AiDns {
      * VPN перезапускаем только если ни один адрес сервиса не исключён из туннеля И прошло больше часа с прошлого перезапуска:
      * иначе адрес просто идёт через туннель, и всё работает без обрыва соединений.
      */
-    fun applyProbes(ctx: Context, probes: List<ProviderProbe>, svcIds: Set<String>, pinned: String): ApplyOut {
+    fun applyProbes(ctx: Context, probes: List<ProviderProbe>, svcIds: Set<String>, pinned: String, force: Boolean = false): ApplyOut {
         if (statics.isEmpty()) loadStatics(ctx)
         var ov = buildOverrides(probes, svcIds, pinned, loadSkip(ctx),
             services.map { it.id }.filter { it in svcIds && hostsMode(ctx, it) }.toSet())
@@ -1263,7 +1263,8 @@ object AiDns {
         try { RootHosts.syncAsync(ctx) } catch (_: Throwable) {}
         val uncovered = ov.bySvc.any { (_, ips) -> ips.none { it in old } }
         val now = System.currentTimeMillis()
-        val restart = uncovered && now - lastAiRestart > 3600_000L
+        // Патч 42: ручной выбор сервера применяем сразу (force) — иначе новые адреса не попадали в маршруты «мимо туннеля» до часа
+        val restart = uncovered && (force || now - lastAiRestart > 3600_000L)
         if (restart) lastAiRestart = now
         val miss = if (ov.missing.isEmpty()) "" else " Не открылось: " + services.filter { it.id in ov.missing }.joinToString { it.title } + "."
         return ApplyOut(ov, restart, "Обход: " + services.filter { it.id in ov.info.keys }.joinToString(" · ") { it.title + " → " + ov.info[it.id] } + "." + miss)
@@ -1352,11 +1353,90 @@ object AiDns {
     fun disable(ctx: Context) = deactivate(ctx)
 
     /** Полная проверка всех серверов с сохранением; возвращает отсортированный результат. */
+    // Патч 42: состояние скана живёт здесь, а не в экране: при выходе на главный экран поиск не «пропадает»,
+    // прогресс виден везде, второй скан не запускается поверх идущего (его обработчики дождутся общего результата).
+    @Volatile var scanRunning = false
+    @Volatile var scanDone = 0
+    @Volatile var scanTotal = 0
+    @Volatile var scanMessage = ""
+    @Volatile private var scanStartedAt = 0L
+    private val scanWaiters = ArrayList<(List<ProviderProbe>) -> Unit>()
+
     fun probeAllAndSave(ctx: Context, serviceIds: Set<String>, onProgress: (Int, Int) -> Unit = { _, _ -> },
                         onDone: (List<ProviderProbe>) -> Unit) {
-        probeProviders(providers.map { it.id }, serviceIds.toList(), onProgress) { list ->
-            saveProbes(ctx, list)
-            onDone(sortedProbes(list))
+        synchronized(scanWaiters) {
+            scanWaiters.add(onDone)
+            if (scanRunning && System.currentTimeMillis() - scanStartedAt < 300_000L) return
+            scanRunning = true
+            scanStartedAt = System.currentTimeMillis()
+            scanDone = 0
+            scanTotal = providers.size
+        }
+        probeProviders(providers.map { it.id }, serviceIds.toList(), { d, t -> scanDone = d; scanTotal = t; onProgress(d, t) }) { list ->
+            try { saveProbes(ctx, list) } catch (_: Throwable) { }
+            val sorted = sortedProbes(list)
+            val waiters = synchronized(scanWaiters) {
+                scanRunning = false
+                ArrayList(scanWaiters).also { scanWaiters.clear() }
+            }
+            for (w in waiters) { try { w(sorted) } catch (t: Throwable) { Log.w(TAG, "scan waiter: ${t.message}") } }
+        }
+    }
+
+    /** «Найти лучший»: полный скан → лучший сервер становится основным → карта применяется (всё внутри синглтона, не в экране). */
+    fun findBestAndApply(ctx: Context, onDone: (String) -> Unit = {}) {
+        val prefs = Prefs(ctx)
+        val svc = enabledServices(ctx)
+        probeAllAndSave(ctx, svc) { sorted ->
+            val best = pickBest(sorted)
+            if (best != null) prefs.aiDnsProvider = best.id
+            val msg = try {
+                if (prefs.aiDnsEnabled) {
+                    val out = applyProbes(ctx, sorted, svc, prefs.aiDnsProvider, force = true)
+                    if (out.ov != null && out.needRestart && prefs.wantConnected) restartTunnel(ctx, "обход ИИ: лучший сервер ${best?.title ?: ""}")
+                    makeSnapshot(ctx)
+                    out.message
+                } else if (best != null) "Лучший: ${best.title}. Включи переключатель «Обход ИИ»."
+                else "Ни один сервер сейчас не открывает ИИ. Нажми «Обновить список» или добавь свой сервер."
+            } catch (t: Throwable) { "Не вышло: ${t.message}" }
+            scanMessage = msg
+            logLine("🤖 найти лучший: $msg")
+            onDone(msg)
+        }
+    }
+
+    /**
+     * Ручной выбор основного сервера: применяется МГНОВЕННО по сохранённой проверке (без полного скана на минуты).
+     * Выбор пользователя снимает «карантин» этого сервера и при смене маршрутов перезапускает туннель сразу.
+     */
+    fun selectProvider(ctx: Context, id: String, onDone: (String) -> Unit = {}) {
+        val prefs = Prefs(ctx)
+        prefs.aiDnsProvider = id
+        val title = try { provider(id).title } catch (_: Throwable) { id }
+        if (!prefs.aiDnsEnabled) { onDone("Основной сервер: $title"); return }
+        io.execute {
+            val msg = try {
+                // снять карантин именно у выбранного сервера
+                try {
+                    val o = JSONObject(sp(ctx).getString("skip", "{}") ?: "{}")
+                    for (k in o.keys().asSequence().toList()) o.optJSONObject(k)?.remove(id)
+                    sp(ctx).edit().putString("skip", o.toString()).apply()
+                } catch (_: Throwable) { }
+                val svc = enabledServices(ctx)
+                val saved = sortedProbes(loadProbes(ctx))
+                if (saved.isEmpty()) "Сохранённой проверки нет — нажми «Найти лучший»."
+                else {
+                    val out = applyProbes(ctx, saved, svc, id, force = true)
+                    if (out.ov == null) out.message
+                    else {
+                        if (out.needRestart && prefs.wantConnected) restartTunnel(ctx, "обход ИИ: выбран сервер $title")
+                        makeSnapshot(ctx)
+                        "Основной: $title. " + out.message
+                    }
+                }
+            } catch (t: Throwable) { "Не вышло: ${t.message}" }
+            logLine("🤖 вручную выбран сервер $title: $msg")
+            onDone(msg)
         }
     }
 
@@ -1533,7 +1613,7 @@ object AiDns {
             }
             if (changed) {
                 val svc = enabledServices(ctx)
-                val out = applyProbes(ctx, sortedProbes(loadProbes(ctx)), svc, "")
+                val out = applyProbes(ctx, sortedProbes(loadProbes(ctx)), svc, prefs.aiDnsProvider)
                 logLine("🤖 сервис не отвечал — переключил на лету: " + out.message)
                 if (out.needRestart && prefs.wantConnected) restartTunnel(ctx, "авто: новые адреса ИИ-прокси")
                 return
