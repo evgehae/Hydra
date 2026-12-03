@@ -107,3 +107,18 @@ func buildICMPv4Unreach(orig []byte) []byte {
 	binary.BigEndian.PutUint16(p[22:], ipChecksum(p[20:]))
 	return p
 }
+
+// Патч 42: слот «Особых подключений» зафиксировал семейство стратегий (spec). Самообучение придумывает варианты
+// с произвольными ID, которые фильтр слота всё равно отбрасывает: «придумал 12 новых» на КАЖДОМ подключении и
+// бесконечный рост памяти. Пока слот активен, придумывание отключено.
+var slotLocked int32
+
+func SetSlotLocked(on bool) {
+	var v int32
+	if on {
+		v = 1
+	}
+	atomic.StoreInt32(&slotLocked, v)
+}
+
+func slotIsLocked() bool { return atomic.LoadInt32(&slotLocked) == 1 }

@@ -270,7 +270,7 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 }
 
 func (e *Engine) learn(nk string) {
-	if e.cfg.Mem == nil {
+	if e.cfg.Mem == nil || slotIsLocked() {
 		return
 	}
 	rnd := rand.New(rand.NewSource(time.Now().UnixNano()))
@@ -327,6 +327,9 @@ func (e *Engine) waitOnline(ctx context.Context) {
 
 // grow пополняет пул: придумывает новые варианты на основе стратегий, которые уже работали.
 func (e *Engine) ensurePool(nk string) {
+	if slotIsLocked() {
+		return
+	}
 	h, _, _ := e.poolCounts(nk)
 	sum := 0
 	for _, n := range h {
@@ -340,7 +343,7 @@ func (e *Engine) ensurePool(nk string) {
 }
 
 func (e *Engine) grow(nk string) {
-	if e.cfg.Mem == nil {
+	if e.cfg.Mem == nil || slotIsLocked() {
 		return
 	}
 	rnd := rand.New(rand.NewSource(time.Now().UnixNano()))
