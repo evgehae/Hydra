@@ -213,9 +213,11 @@ class HydraVpnService : VpnService() {
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L
+                    ytFailStreak = 0 // патч 44: после перезапуска «первый провал» не складывается со старым
                 } else if (tunnelUpSince == 0L || strategy != lastUpStrategy) {
                     tunnelUpSince = System.currentTimeMillis()
                     lastUpStrategy = strategy
+                    ytFailStreak = 0
                 }
                 if (raw.startsWith("up")) {
                     restartFails = 0
@@ -830,6 +832,12 @@ private fun effectiveProtocol(): String {
 
                 // PATCH38: YouTube = www + медиа (googlevideo/ytimg). Критичен по всей системе при ytGate.
                 val resLines = res.lineSequence().map { it.trim() }.toList()
+                // Патч 44: «очередь проб переполнена» — это сбой самой проверки, а не сервисов: вердикт не выносим
+                // (раньше такая проверка давала «0 из 13», подтверждала сбой YouTube и удаляла рабочий слот)
+                if (res.contains("очередь проб переполнена")) {
+                    jlog("YT_CHECK: проверка прервана (очередь проб) — результат не учитываю")
+                    return@Thread
+                }
                 try { watchQuic(prefs) } catch (_: Throwable) { }
                 val tgDead = resLines.any { it.startsWith("✘ Telegram") }
                 val wwwBad = resLines.any { it.startsWith("✘ YouTube") }
@@ -963,6 +971,7 @@ private fun effectiveProtocol(): String {
         val prefs = Prefs(this)
         jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
         tunnelUpSince = 0L
+        ytFailStreak = 0
         try {
             when (level) {
                 "soft" -> {

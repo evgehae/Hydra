@@ -577,7 +577,7 @@ class WarpPoolManager(
 
         /** «Вкус» стратегий для типа слота: семейство и псевдонимы (см. mobile/slot.go: slotMatch). */
         fun specFor(type: String): String = when (type) {
-            "amnezia" -> "wg:j4"
+            "amnezia" -> "wg:j4,h3" // h3-пролог на МТС тоже рабочий; только j4 давало 7 стратегий, из них 4 мёртвые
             "amnezia_quic" -> "wg:q3,q3r,h3"
             "amnezia_stun" -> "wg:s3"
             "wireguard" -> "wg:*"
