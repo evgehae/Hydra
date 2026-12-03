@@ -232,8 +232,10 @@ func (d *attemptDev) tlsProbeTo(ctx context.Context, dst net.IP, sni string, tim
 		select {
 		case d.probeQ <- pkt:
 			return nil
-		default:
+		case <-time.After(400 * time.Millisecond): // патч 44: очередь забита — ждём, а не считаем сервис мёртвым
 			return errors.New("очередь проб переполнена")
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 	t0 := time.Now()

@@ -528,9 +528,11 @@ func (e *Engine) markActiveDead(st Status, total int) {
 		return
 	}
 	nk := e.cfg.NetKey()
-	e.cfg.Mem.MarkDead(nk, st.Strategy, 30*time.Minute)
+	// Патч 44: было 30 мин. Туннель может умереть на минуту из-за сети, а не из-за стратегии, и тогда лучшая
+	// стратегия уходила в конец очереди, а подключение перебирало заведомо худшие (в отчёте: 5 неудач подряд до 8.6.112.0).
+	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
 	e.cfg.Mem.Record(nk, st.Strategy, false, 0)
-	Logf("☠ через %s сервисы не доходят (0 из %d) — отодвигаю эту стратегию в конец очереди на 30 минут", st.Strategy, total)
+	Logf("☠ через %s сервисы не доходят (0 из %d) — отодвигаю эту стратегию в конец очереди на 4 минуты", st.Strategy, total)
 }
 
 // ForgetAll стирает опыт по всем сетям (аккаунты и настройки не трогает).

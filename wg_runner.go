@@ -305,6 +305,7 @@ func NewWGPoolRunner(p *WGPool) (Runner, error) {
 			return err
 		}
 		Logf("   WireGuard запущен, жду рукопожатие…")
+		go wgSessionWatch(ctx, d, acc.PeerPublicKey) // патч 44: досрочное перерукопожатие + диагностика сессии
 		<-ctx.Done()
 		return ctx.Err()
 	}, nil
