@@ -327,10 +327,31 @@ class HydraVpnService : VpnService() {
         handler.postDelayed({ startVpn() }, 1200)
     }
 
+    private var bootWaitTries = 0
+
+    /** Есть ли не-VPN сеть, которую Android уже проверил (VALIDATED). */
+    private fun hasValidatedNet(): Boolean = try {
+        cm().allNetworks.any {
+            val c = cm().getNetworkCapabilities(it)
+            c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    } catch (t: Throwable) { true }
+
     private fun startVpn() {
         val running = try { !mobile.Mobile.engineStatus().startsWith("off") } catch (t: Throwable) { false }
         if (running) return
         if (cellWaiting) return // уже ждём мобильную сеть: повторный START не плодим
+        // Патч 43: сразу после загрузки сеть ещё не проверена Android (Wi-Fi «не проверена»): туннель, поднятый
+        // в этот момент, мог оказаться «up» без трафика. Ждём проверенную сеть до минуты (только в первые 3 минуты после загрузки).
+        if (android.os.SystemClock.elapsedRealtime() < 180_000L && !hasValidatedNet() && bootWaitTries < 20) {
+            bootWaitTries++
+            jlog("служба: после загрузки сеть ещё не проверена Android — подожду ($bootWaitTries/20)")
+            handler.postDelayed({ startVpn() }, 3000)
+            return
+        }
+        bootWaitTries = 0
 
         handler.removeCallbacks(statusUpdater)
         handler.postDelayed(statusUpdater, 3000)
@@ -862,7 +883,7 @@ private fun effectiveProtocol(): String {
                             lastForceRestartAt = System.currentTimeMillis()
                             serviceFailStreak = 0
                             ytFailStreak = 0
-                            handler.post { performHeal("soft", manual = false, reason = "special pool failover") }
+                            handler.post { performHeal("full", manual = false, reason = "special pool failover") }
                             return@Thread
                         }
                     }

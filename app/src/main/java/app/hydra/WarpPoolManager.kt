@@ -227,7 +227,7 @@ class WarpPoolManager(
                 ctx,
                 Intent(ctx, HydraVpnService::class.java)
                     .setAction(HydraVpnService.ACTION_RESET)
-                    .putExtra("level", "soft")
+                    .putExtra("level", "full") // TUN пересоздаём: ручной выбор конфига (full) лечил «нет трафика», soft оставлял старый TUN
                     .putExtra("src", reason),
             )
         } catch (_: Throwable) { }
