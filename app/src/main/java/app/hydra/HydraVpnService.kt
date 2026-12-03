@@ -220,6 +220,7 @@ class HydraVpnService : VpnService() {
                 if (raw.startsWith("up")) {
                     restartFails = 0
                     maybeServiceCheck(prefsNow)
+                    try { watchAppTraffic(prefsNow) } catch (_: Throwable) { }
                     if (prefsNow.notifyStrategy && strategy.isNotEmpty() && strategy != lastNotifiedStrategy) {
                         if (lastNotifiedStrategy.isNotEmpty()) {
                             notifyEvent(
@@ -678,6 +679,51 @@ private fun effectiveProtocol(): String {
      */
     private var lastAppStats = LongArray(4)
     private var quicDeadStreak = 0
+
+    // Патч 41: сторож «мёртвого туннеля» по реальному трафику приложений
+    private var lastWatchAt = 0L
+    private var watchPrev = LongArray(4)
+    private var deadWindows = 0
+    private var autoHeals = 0
+    private var lastAutoHealAt = 0L
+
+    /**
+     * Проверки ядра идут МИМО TUN (сами пакеты, сам DNS), поэтому при «живом» статусе приложения могут не получать
+     * ничего: после загрузки, смены сети, зависшего TUN. Здесь смотрим на то, что видят приложения: уходят TCP SYN
+     * на 443, а SYN-ACK не возвращается ни одного три окна подряд (по ~10 с) — пересоздаём TUN (как ручной выбор
+     * конфига, который тебя и лечил). Не чаще раза в 90 с и не больше трёх подряд без единого ответа.
+     */
+    private fun watchAppTraffic(prefs: Prefs) {
+        val now = System.currentTimeMillis()
+        if (now - lastWatchAt < 10_000L) return
+        lastWatchAt = now
+        val v = try { mobile.Mobile.appTrafficStats().split(",").map { it.trim().toLong() } } catch (_: Throwable) { return }
+        if (v.size < 4) return
+        val p = watchPrev
+        watchPrev = longArrayOf(v[0], v[1], v[2], v[3])
+        val dSyn = v[2] - p[2]
+        val dSynAck = v[3] - p[3]
+        if (dSyn < 0 || dSynAck < 0) return
+        if (tunnelUpSince > 0L && now - tunnelUpSince < 8_000L) { deadWindows = 0; return }
+        if (dSynAck > 0) {
+            deadWindows = 0
+            autoHeals = 0
+            return
+        }
+        if (dSyn >= 6) {
+            deadWindows++
+            jlog("APP_TRAFFIC: приложения открыли $dSyn TCP-соединений на 443, ответов 0 (окно $deadWindows/3)")
+            if (deadWindows >= 3 && now - lastAutoHealAt > 90_000L && autoHeals < 3) {
+                deadWindows = 0
+                autoHeals++
+                lastAutoHealAt = now
+                jlog("TUN_DEAD: туннель «up», но трафик приложений не идёт — пересоздаю TUN (попытка $autoHeals/3)")
+                handler.post { performHeal("full", manual = false, reason = "app traffic dead") }
+            }
+        } else if (dSyn == 0L) {
+            // приложения молчат — ничего не говорит ни за, ни против; счётчик не сбрасываем
+        }
+    }
 
     /**
      * Патч 40: пассивный контроль трафика приложений. Проба ходит по TCP маленькими пакетами, а YouTube — по QUIC
