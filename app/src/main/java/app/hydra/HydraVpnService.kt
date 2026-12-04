@@ -708,6 +708,11 @@ private fun effectiveProtocol(): String {
     private var watchPrev = LongArray(4)
     private var deadWindows = 0
     private var autoHeals = 0
+    private var appStatSyn = 0L
+    private var appStatAck = 0L
+    private var appStatUdpOut = 0L
+    private var appStatUdpIn = 0L
+    private var lastAppStatLog = 0L
     private var lastAutoHealAt = 0L
 
     /**
@@ -728,6 +733,16 @@ private fun effectiveProtocol(): String {
         val dSynAck = v[3] - p[3]
         if (dSyn < 0 || dSynAck < 0) return
         if (tunnelUpSince > 0L && now - tunnelUpSince < 8_000L) { deadWindows = 0; return }
+        // Патч 45: раз в минуту — сводка трафика приложений в журнал (чтобы в отчёте было видно, что видят приложения)
+        appStatSyn += dSyn; appStatAck += dSynAck
+        appStatUdpOut += v[0] - p[0]; appStatUdpIn += v[1] - p[1]
+        if (now - lastAppStatLog >= 60_000L) {
+            if (appStatSyn + appStatUdpOut > 0) {
+                jlog("APP_STATS: за минуту TCP/443 SYN $appStatSyn → SYN-ACK $appStatAck; QUIC UDP/443 вверх $appStatUdpOut / вниз $appStatUdpIn")
+            }
+            lastAppStatLog = now
+            appStatSyn = 0; appStatAck = 0; appStatUdpOut = 0; appStatUdpIn = 0
+        }
         if (dSynAck > 0) {
             deadWindows = 0
             autoHeals = 0
@@ -740,6 +755,10 @@ private fun effectiveProtocol(): String {
                 deadWindows = 0
                 autoHeals++
                 lastAutoHealAt = now
+                if (autoHeals >= 2) {
+                    // вторая попытка подряд: дело не в TUN, а в самом пути — стратегию отодвигаем, пусть выберется другая
+                    try { mobile.Mobile.markActiveBad("TUN_DEAD") } catch (_: Throwable) { }
+                }
                 jlog("TUN_DEAD: туннель «up», но трафик приложений не идёт — пересоздаю TUN (попытка $autoHeals/3)")
                 handler.post { performHeal("full", manual = false, reason = "app traffic dead") }
             }

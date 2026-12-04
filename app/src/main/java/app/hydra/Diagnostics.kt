@@ -180,6 +180,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     try { Priors.export().let { if (it.isNotBlank()) sb.append("\n--- опыт сети (priors) ---\n").append(it.take(6000)).append('\n') } } catch (_: Throwable) {}
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
+    sb.append(try { appTrafficReport() } catch (t: Throwable) { "" })
     sb.append("\n--- система ---\n")
     sb.append(try { systemReport(ctx) } catch (t: Throwable) { "н/д\n" })
     if (checks.isNotEmpty()) {
@@ -266,4 +267,20 @@ fun compactReport(full: String, maxJournal: Int = 260): String {
     }
     val tail = if (merged.size > maxJournal) merged.takeLast(maxJournal) else merged
     return head + "--- журнал (сжатый: детали проверок свёрнуты, последние " + tail.size + " строк) ---\n" + tail.joinToString("\n") + "\n"
+}
+
+/** Патч 45: что видят приложения (счётчики ядра с запуска): отвечает ли туннель им, а не только проверкам ядра. */
+private fun appTrafficReport(): String {
+    val v = mobile.Mobile.appTrafficStats().split(",").map { it.trim().toLong() }
+    if (v.size < 4) return ""
+    val sb = StringBuilder()
+    sb.append("трафик приложений (с запуска ядра): TCP/443 SYN ${v[2]} → SYN-ACK ${v[3]}; QUIC UDP/443 вверх ${v[0]} / вниз ${v[1]}\n")
+    when {
+        v[2] >= 10 && v[3] == 0L -> sb.append("  ⚠ приложения открывают соединения, а ответов нет совсем: для приложений туннель мёртв, хотя проверки ядра могут быть зелёными\n")
+        v[2] >= 30 && v[3] * 5 < v[2] -> sb.append("  ⚠ на большинство соединений приложений нет ответа (меньше 20%)\n")
+        v[0] >= 25 && v[1] * 10 <= v[0] -> sb.append("  ⚠ QUIC уходит, ответов почти нет: включи «Блокировать QUIC (UDP 443)» в Дополнительно\n")
+        v[2] + v[0] == 0L -> sb.append("  приложения пока не слали трафик через туннель (или туннель только запущен)\n")
+        else -> sb.append("  приложения получают ответы\n")
+    }
+    return sb.toString()
 }
