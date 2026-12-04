@@ -535,6 +535,19 @@ func (e *Engine) markActiveDead(st Status, total int) {
 	Logf("☠ через %s сервисы не доходят (0 из %d) — отодвигаю эту стратегию в конец очереди на 4 минуты", st.Strategy, total)
 }
 
+// MarkActiveBad (патч 45): приложения не получают ответов, хотя проверки ядра зелёные (проба идёт мимо TUN).
+// Текущую стратегию отодвигаем на 4 минуты, чтобы после пересоздания TUN движок выбрал другой путь.
+func (e *Engine) MarkActiveBad(reason string) {
+	st := e.Status()
+	if st.Strategy == "" || e.cfg.Mem == nil {
+		return
+	}
+	nk := e.cfg.NetKey()
+	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
+	e.cfg.Mem.Record(nk, st.Strategy, false, 0)
+	Logf("☠ %s: приложения не получают ответов через %s — отодвигаю стратегию на 4 минуты", reason, st.Strategy)
+}
+
 // ForgetAll стирает опыт по всем сетям (аккаунты и настройки не трогает).
 func (m *Memory) ForgetAll() {
 	m.mu.Lock()

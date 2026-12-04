@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -326,10 +327,23 @@ func (e *Engine) waitOnline(ctx context.Context) {
 }
 
 // grow пополняет пул: придумывает новые варианты на основе стратегий, которые уже работали.
+var (
+	growMu     sync.Mutex
+	lastGrowAt = map[string]time.Time{}
+)
+
 func (e *Engine) ensurePool(nk string) {
 	if slotIsLocked() {
 		return
 	}
+	// Патч 45: раньше «придумываю запас» срабатывало на КАЖДОМ подключении (в отчётах ТВ: 2×12 вариантов при каждом старте).
+	// Теперь не чаще раза в 30 минут на сеть.
+	growMu.Lock()
+	if time.Since(lastGrowAt[nk]) < 30*time.Minute {
+		growMu.Unlock()
+		return
+	}
+	growMu.Unlock()
 	h, _, _ := e.poolCounts(nk)
 	sum := 0
 	for _, n := range h {
@@ -339,6 +353,9 @@ func (e *Engine) ensurePool(nk string) {
 		Logf("🧬 мало рабочих стратегий (%d) — придумываю запас", sum)
 		e.grow(nk)
 		e.grow(nk)
+		growMu.Lock()
+		lastGrowAt[nk] = time.Now()
+		growMu.Unlock()
 	}
 }
 
