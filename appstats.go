@@ -46,6 +46,7 @@ func noteAppOut(p []byte) []byte {
 	if ihl < 20 || len(p) < ihl+8 {
 		return nil
 	}
+	flowOut(p, ihl)
 	switch p[9] {
 	case 17:
 		if binary.BigEndian.Uint16(p[ihl+2:]) == 443 {
@@ -71,6 +72,7 @@ func noteAppIn(p []byte) {
 	if ihl < 20 || len(p) < ihl+8 {
 		return
 	}
+	flowIn(p, ihl)
 	switch p[9] {
 	case 17:
 		if binary.BigEndian.Uint16(p[ihl:]) == 443 {

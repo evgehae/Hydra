@@ -1,0 +1,323 @@
+package hydra
+
+import (
+	"encoding/binary"
+	"fmt"
+	"net"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Патч 46: подробная статистика трафика приложений ПО АДРЕСАМ.
+// Раньше в отчёте было только «сколько SYN и SYN-ACK всего». Теперь ядро помнит по каждому адресу назначения:
+// сколько соединений открыто, сколько ответов пришло, сколько RST, задержку SYN→SYN-ACK, объём; а имена хостов
+// берёт из DNS-ответов, проходящих через туннель. Отчёт показывает, ЧТО ИМЕННО не отвечает (например,
+// rr3---sn-….googlevideo.com), а не «ютуб серый».
+
+type flowKey struct {
+	ip    [4]byte
+	port  uint16
+	proto byte
+}
+
+type flowStat struct {
+	syn, synack, rst int
+	udpOut, udpIn    int
+	txB, rxB         uint64
+	first, last      time.Time
+	synAt            time.Time
+	rttSum           time.Duration
+	rttN, slow       int
+}
+
+var (
+	flowMu  sync.Mutex
+	flowMap = map[flowKey]*flowStat{}
+	ipNames = map[[4]byte]string{}
+)
+
+const maxFlows = 1500
+
+// ResetAppFlows очищает таблицу потоков (вызывается при старте ядра: отчёт показывает текущую сессию).
+func ResetAppFlows() {
+	flowMu.Lock()
+	flowMap = map[flowKey]*flowStat{}
+	ipNames = map[[4]byte]string{}
+	flowMu.Unlock()
+}
+
+func flowGet(k flowKey, now time.Time) *flowStat {
+	f := flowMap[k]
+	if f != nil {
+		return f
+	}
+	if len(flowMap) >= maxFlows {
+		for kk, ff := range flowMap {
+			if now.Sub(ff.last) > 10*time.Minute {
+				delete(flowMap, kk)
+			}
+		}
+		if len(flowMap) >= maxFlows { // всё свежее: сбрасываем половину
+			n := 0
+			for kk := range flowMap {
+				delete(flowMap, kk)
+				if n++; n > maxFlows/2 {
+					break
+				}
+			}
+		}
+	}
+	f = &flowStat{first: now}
+	flowMap[k] = f
+	return f
+}
+
+// flowOut: пакет от приложения (p — целый IPv4-пакет, ihl — длина IP-заголовка).
+func flowOut(p []byte, ihl int) {
+	proto := p[9]
+	if proto != 6 && proto != 17 {
+		return
+	}
+	var k flowKey
+	copy(k.ip[:], p[16:20])
+	k.port = binary.BigEndian.Uint16(p[ihl+2:])
+	k.proto = proto
+	if proto == 17 && (k.port == 53 || k.port == 123) {
+		return
+	}
+	now := time.Now()
+	flowMu.Lock()
+	f := flowGet(k, now)
+	f.last = now
+	f.txB += uint64(len(p))
+	if proto == 6 {
+		if len(p) >= ihl+14 && p[ihl+13]&0x12 == 0x02 {
+			f.syn++
+			f.synAt = now
+		}
+	} else {
+		f.udpOut++
+	}
+	flowMu.Unlock()
+}
+
+// flowIn: пакет из туннеля к приложению.
+func flowIn(p []byte, ihl int) {
+	proto := p[9]
+	if proto != 6 && proto != 17 {
+		return
+	}
+	var k flowKey
+	copy(k.ip[:], p[12:16])
+	k.port = binary.BigEndian.Uint16(p[ihl:])
+	k.proto = proto
+	if proto == 17 && k.port == 53 {
+		learnDNSNames(p, ihl)
+		return
+	}
+	now := time.Now()
+	flowMu.Lock()
+	f := flowMap[k]
+	if f == nil {
+		flowMu.Unlock()
+		return // ответ на то, чего не видели (поток начался до старта ядра)
+	}
+	f.last = now
+	f.rxB += uint64(len(p))
+	if proto == 6 {
+		if len(p) >= ihl+14 {
+			fl := p[ihl+13]
+			if fl&0x12 == 0x12 {
+				f.synack++
+				if !f.synAt.IsZero() {
+					d := now.Sub(f.synAt)
+					f.rttSum += d
+					f.rttN++
+					if d > time.Second {
+						f.slow++
+					}
+					f.synAt = time.Time{}
+				}
+			} else if fl&0x04 != 0 {
+				f.rst++
+			}
+		}
+	} else {
+		f.udpIn++
+	}
+	flowMu.Unlock()
+}
+
+// learnDNSNames разбирает DNS-ответ и запоминает «адрес → имя, которое спрашивали».
+func learnDNSNames(p []byte, ihl int) {
+	if len(p) < ihl+8+12 {
+		return
+	}
+	d := p[ihl+8:]
+	if d[2]&0x80 == 0 {
+		return
+	}
+	qd := int(binary.BigEndian.Uint16(d[4:]))
+	an := int(binary.BigEndian.Uint16(d[6:]))
+	if qd != 1 || an == 0 {
+		return
+	}
+	i := 12
+	var labels []string
+	for {
+		if i >= len(d) {
+			return
+		}
+		l := int(d[i])
+		i++
+		if l == 0 {
+			break
+		}
+		if l&0xC0 != 0 || i+l > len(d) {
+			return
+		}
+		labels = append(labels, string(d[i:i+l]))
+		i += l
+	}
+	name := strings.Join(labels, ".")
+	if name == "" {
+		return
+	}
+	i += 4
+	for k := 0; k < an; k++ {
+		if i >= len(d) {
+			return
+		}
+		if d[i]&0xC0 == 0xC0 {
+			i += 2
+		} else {
+			for i < len(d) && d[i] != 0 {
+				i += int(d[i]) + 1
+			}
+			i++
+		}
+		if i+10 > len(d) {
+			return
+		}
+		typ := binary.BigEndian.Uint16(d[i:])
+		rdl := int(binary.BigEndian.Uint16(d[i+8:]))
+		i += 10
+		if i+rdl > len(d) {
+			return
+		}
+		if typ == 1 && rdl == 4 {
+			var ip [4]byte
+			copy(ip[:], d[i:i+4])
+			flowMu.Lock()
+			if len(ipNames) > 4000 {
+				ipNames = map[[4]byte]string{}
+			}
+			ipNames[ip] = name
+			flowMu.Unlock()
+		}
+		i += rdl
+	}
+}
+
+type flowRow struct {
+	k flowKey
+	f flowStat
+}
+
+func flowLabel(k flowKey) string {
+	ip := net.IP(k.ip[:]).String()
+	pr := ""
+	if k.proto == 17 {
+		pr = "/udp"
+	}
+	if n := ipNames[k.ip]; n != "" {
+		return fmt.Sprintf("%s (%s:%d%s)", n, ip, k.port, pr)
+	}
+	return fmt.Sprintf("%s:%d%s", ip, k.port, pr)
+}
+
+// AppFlowReport — текст для отчёта: что приложения открывают и что из этого не отвечает.
+func AppFlowReport() string {
+	flowMu.Lock()
+	defer flowMu.Unlock()
+	var all []flowRow
+	for k, f := range flowMap {
+		all = append(all, flowRow{k, *f})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "потоков отслежено: %d, имён хостов из DNS: %d\n", len(all), len(ipNames))
+	if len(all) == 0 {
+		b.WriteString("  приложения пока ничего не слали через туннель\n")
+		return b.String()
+	}
+	tm := func(t time.Time) string { return t.Format("15:04:05") }
+	// 1) TCP без ответа
+	var bad []flowRow
+	for _, r := range all {
+		if r.k.proto == 6 && r.f.syn >= 2 && r.f.synack == 0 {
+			bad = append(bad, r)
+		}
+	}
+	sort.Slice(bad, func(i, j int) bool { return bad[i].f.syn > bad[j].f.syn })
+	b.WriteString("TCP: соединения БЕЗ ответа (SYN отправлен, SYN-ACK нет):\n")
+	if len(bad) == 0 {
+		b.WriteString("  нет\n")
+	}
+	for i, r := range bad {
+		if i >= 14 {
+			fmt.Fprintf(&b, "  … и ещё %d адресов\n", len(bad)-i)
+			break
+		}
+		fmt.Fprintf(&b, "  ✘ %s: SYN %d, RST %d, последний %s\n", flowLabel(r.k), r.f.syn, r.f.rst, tm(r.f.last))
+	}
+	// 2) UDP без ответа
+	var ubad []flowRow
+	for _, r := range all {
+		if r.k.proto == 17 && r.f.udpOut >= 10 && r.f.udpIn == 0 {
+			ubad = append(ubad, r)
+		}
+	}
+	sort.Slice(ubad, func(i, j int) bool { return ubad[i].f.udpOut > ubad[j].f.udpOut })
+	b.WriteString("UDP (QUIC и др.): пакеты уходят, ответов нет:\n")
+	if len(ubad) == 0 {
+		b.WriteString("  нет\n")
+	}
+	for i, r := range ubad {
+		if i >= 8 {
+			break
+		}
+		fmt.Fprintf(&b, "  ✘ %s: вверх %d пакетов (%d КБ), вниз 0, последний %s\n", flowLabel(r.k), r.f.udpOut, r.f.txB/1024, tm(r.f.last))
+	}
+	// 3) медленные рукопожатия
+	var slow []flowRow
+	for _, r := range all {
+		if r.f.rttN > 0 && (r.f.slow > 0 || r.f.rttSum/time.Duration(r.f.rttN) > 600*time.Millisecond) {
+			slow = append(slow, r)
+		}
+	}
+	sort.Slice(slow, func(i, j int) bool {
+		return slow[i].f.rttSum/time.Duration(slow[i].f.rttN) > slow[j].f.rttSum/time.Duration(slow[j].f.rttN)
+	})
+	b.WriteString("TCP: медленный SYN→SYN-ACK (>0,6 с в среднем или >1 с):\n")
+	if len(slow) == 0 {
+		b.WriteString("  нет\n")
+	}
+	for i, r := range slow {
+		if i >= 6 {
+			break
+		}
+		fmt.Fprintf(&b, "  ⚠ %s: в среднем %d мс по %d соединениям, дольше 1 с: %d\n", flowLabel(r.k), (r.f.rttSum / time.Duration(r.f.rttN)).Milliseconds(), r.f.rttN, r.f.slow)
+	}
+	// 4) самые тяжёлые по объёму
+	sort.Slice(all, func(i, j int) bool { return all[i].f.rxB > all[j].f.rxB })
+	b.WriteString("по объёму (принято / отправлено):\n")
+	for i, r := range all {
+		if i >= 8 || r.f.rxB == 0 {
+			break
+		}
+		fmt.Fprintf(&b, "  %s: %d КБ / %d КБ, SYN %d → SYN-ACK %d\n", flowLabel(r.k), r.f.rxB/1024, r.f.txB/1024, r.f.syn, r.f.synack)
+	}
+	return b.String()
+}
