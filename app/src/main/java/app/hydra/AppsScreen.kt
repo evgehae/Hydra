@@ -55,7 +55,11 @@ class AppItem(val pkg: String, val label: String, val icon: ImageBitmap?)
 private fun loadApps(ctx: Context): List<AppItem> {
     val pm = ctx.packageManager
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return pm.queryIntentActivities(intent, 0)
+    // Патч 46: на Android TV многие приложения (youtube.tv и др.) имеют только LEANBACK_LAUNCHER и без этого не видны в списке
+    val tv = try {
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.LEANBACK_LAUNCHER"), 0)
+    } catch (t: Throwable) { emptyList() }
+    return (pm.queryIntentActivities(intent, 0) + tv)
         .distinctBy { it.activityInfo.packageName }
         .map { ri ->
             val icon = try {
