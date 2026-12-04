@@ -284,3 +284,6 @@ func AppTrafficStats() string {
 	a, b, c, d := hydra.AppStats()
 	return fmt.Sprintf("%d,%d,%d,%d", a, b, c, d)
 }
+
+// AppFlowReport: что приложения открывают по адресам и что из этого не отвечает (для отчёта).
+func AppFlowReport() string { return hydra.AppFlowReport() }

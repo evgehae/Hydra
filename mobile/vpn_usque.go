@@ -148,6 +148,7 @@ func StartTunnel(dir string, tunFd int) string {
 		return r(ctx, d, s)
 	}
 	hydra.SetSlotLocked(slotSpec != "")
+	hydra.ResetAppFlows() // патч 46: таблица потоков — на текущую сессию
 	acc := primaryAccount(dir)
 	if sacc != nil {
 		acc = sacc
