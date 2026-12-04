@@ -274,6 +274,16 @@ func TestFailover() {
 	}
 }
 
+// MarkActiveBad: служба сообщает, что приложения не получают ответов через текущую стратегию (патч 45).
+func MarkActiveBad(reason string) {
+	vpnMu.Lock()
+	e := vpnEngine
+	vpnMu.Unlock()
+	if e != nil {
+		e.MarkActiveBad(reason)
+	}
+}
+
 // ServiceCheck проверяет через действующий туннель доступность Telegram и других сервисов.
 func ServiceCheck() string {
 	vpnMu.Lock()
