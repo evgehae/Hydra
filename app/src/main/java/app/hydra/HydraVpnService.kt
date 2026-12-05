@@ -717,6 +717,9 @@ private fun effectiveProtocol(): String {
         if (!prefs.specialWarpMode || WarpPoolManager.appliedSlot.isEmpty()) { connFailSince = 0L; return }
         val bad = raw.startsWith("failed") || raw.startsWith("reconnecting") || raw.startsWith("connecting")
         if (!bad) { connFailSince = 0L; return }
+        // Патч 49: «все адреса ведут в запрещённый дата-центр» — вина не слота, его не наказываем (иначе слоты удалялись бы пачками)
+        val msg = raw.split("|").getOrElse(4) { "" }
+        if (msg.contains("дата-центр") || msg.startsWith("🔄") || msg.startsWith("⛔")) { connFailSince = 0L; return }
         val now = System.currentTimeMillis()
         if (connFailSince == 0L) { connFailSince = now; return }
         if (now - connFailSince > 40_000L && now - lastSlotSwitchAt > 60_000L) {
