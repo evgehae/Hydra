@@ -185,6 +185,12 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.NetKey = currentNetKey
 	cfg.NetChanged = netEvents
 	cfg.SoftFallback = currentFallback()
+	if sacc != nil {
+		// Патч 48: «Особое подключение» работает по конфигам слота. Ограничения по дата-центрам здесь не применяем:
+		// окна «все адреса ведут в запрещённые дата-центры» в этом режиме быть не должно.
+		cfg.Policy = nil
+		cfg.SoftFallback = true
+	}
 	cfg.DropV6 = stripMask(acc.AddrV6) == "" || !currentIPv6()
 	cfg.Rotate = currentRotate()
 	cfg.ServiceGate = currentGate()
