@@ -90,6 +90,8 @@ type Engine struct {
 	tunDead chan struct{}
 	once    sync.Once
 	soft    bool
+	softUntil     time.Time // патч 48: когда закончится автоматический режим «любой дата-центр»
+	blockedRounds int       // патч 48: сколько кругов подряд все адреса вели в запрещённые дата-центры
 
 	// статистика работы (под mu)
 	nConnect, nFailover, nLost int
@@ -683,6 +685,11 @@ func (e *Engine) Run(ctx context.Context) error {
 		default:
 		}
 		nk := e.cfg.NetKey()
+		if e.soft && !e.softUntil.IsZero() && time.Now().After(e.softUntil) {
+			e.soft = false
+			e.softUntil = time.Time{}
+			Logf("↩ режим «любой дата-центр» закончился — снова действуют правила дата-центров")
+		}
 		if nk != lastNK {
 			if lastNK != "" {
 				Logf("↻ сеть: %s → %s", lastNK, nk)
@@ -782,6 +789,26 @@ func (e *Engine) Run(ctx context.Context) error {
 			Logf("⚠ все рабочие адреса ведут в запрещённые дата-центры; включён режим «всё равно» — принимаю любой")
 			continue
 		}
+		// Патч 48: «все адреса в запрещённых дата-центрах» — не тупик и не окно ожидания. Сначала пополняем набор стратегий и
+		// пробуем другие пути; если два круга подряд безуспешно — на 15 минут принимаем любой дата-центр, потом возвращаемся к правилам.
+		blockedNow := sawBlocked || (ran == 0 && skipped > 0)
+		if blockedNow && !e.soft {
+			e.blockedRounds++
+			Logf("🔄 круг %d: адреса ведут в запрещённые дата-центры — пополняю набор стратегий и пробую другие пути", e.blockedRounds)
+			e.grow(nk)
+			e.clearBadColos(nk)
+			if e.blockedRounds >= 2 {
+				e.soft = true
+				e.softUntil = time.Now().Add(15 * time.Minute)
+				e.blockedRounds = 0
+				blocked = map[string]time.Time{}
+				e.clearBadColos("")
+				Logf("⚠ ограниченные дата-центры два круга подряд: принимаю любой дата-центр на 15 минут, потом вернусь к правилам")
+				continue
+			}
+		} else if ran > 0 && !sawBlocked {
+			e.blockedRounds = 0
+		}
 		skip = ""
 		if ran > 0 && !sawBlocked {
 			e.learn(nk) // все способы подвели — придумываем новые на основе лучших
@@ -789,12 +816,15 @@ func (e *Engine) Run(ctx context.Context) error {
 		msg := lastReason
 		switch {
 		case ran == 0 && skipped > 0:
-			msg = "⛔ все адреса сейчас ведут в запрещённые дата-центры — жду"
+			msg = "🔄 дата-центры ограничены — пробую другие пути"
 		case ran == 0:
 			msg = "нет стратегий"
 		case sawBlocked:
 			e.clearBadColos(nk)
-			msg = "⛔ рабочие маршруты ведут только в запрещённые дата-центры — сбрасываю запреты и пробую снова"
+			msg = "🔄 маршруты ведут в запрещённые дата-центры — пробую другие пути"
+		}
+		if blockedNow && backoff > 3*time.Second {
+			backoff = 3 * time.Second // патч 48: не копим паузу до 30 с — ограничение дата-центров не проходит от ожидания
 		}
 		Logf("✘ подключиться не удалось: %s; повтор через %s", msg, backoff)
 		e.setStatus(Status{State: "failed", Message: msg})
