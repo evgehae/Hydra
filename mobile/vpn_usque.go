@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	hydra "hydra/core"
@@ -29,6 +30,14 @@ var (
 func StartTunnel(dir string, tunFd int) string {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
+	// Патч 47: Android отдаёт дескриптор TUN через detachFd() — теперь им владеет Go. Если ядро не стартовало
+	// (нет аккаунта, «уже запущено», нет IPv4…), дескриптор нужно закрыть, иначе каждая ошибка старта оставляла утёкший fd.
+	fdTaken := false
+	defer func() {
+		if !fdTaken && tunFd > 0 {
+			syscall.Close(tunFd)
+		}
+	}()
 	journalOnce.Do(func() { hydra.SetJournalFile(filepath.Join(dir, "journal.log")) })
 	if vpnEngine != nil {
 		return "уже запущено"
@@ -188,6 +197,7 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.CanRun = func(s hydra.Strategy) bool { return wgp.CanRun(s) } // wgp может быть nil: метод это учитывает
 	cfg.Parallel = currentParallel()
 
+	fdTaken = true
 	e := hydra.NewEngine(os.NewFile(uintptr(tunFd), "tun"), cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	vpnEngine, vpnCancel = e, cancel
