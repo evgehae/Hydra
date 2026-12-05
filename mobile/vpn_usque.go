@@ -121,7 +121,7 @@ func StartTunnel(dir string, tunFd int) string {
 	onlyMasque := currentProtocol() == "masque" && len(mS) > 0
 	onlyWG := currentProtocol() == "wg" && len(wS) > 0
 	allow := func(s hydra.Strategy) bool {
-		return !(onlyMasque && s.Transport != "masque") && !(onlyWG && s.Transport != "wg") && slotMatch(slotSpec, s.ID)
+		return !(onlyMasque && s.Transport != "masque") && !(onlyWG && s.Transport != "wg") && (slotMatch(slotSpec, s.ID) || hydra.SlotRelaxLevel() >= 1)
 	}
 	switch currentProtocol() {
 	case "masque":
@@ -134,6 +134,7 @@ func StartTunnel(dir string, tunFd int) string {
 		}
 	}
 	strategies = hydra.Interleave(mS, wS, 3)
+	var extraStrategies []hydra.Strategy // патч 49: запас слота
 	if slotSpec != "" {
 		var only []hydra.Strategy
 		for _, st := range strategies {
@@ -142,6 +143,13 @@ func StartTunnel(dir string, tunFd int) string {
 			}
 		}
 		if len(only) > 0 {
+			var rest []hydra.Strategy
+			for _, st := range strategies {
+				if !slotMatch(slotSpec, st.ID) {
+					rest = append(rest, st)
+				}
+			}
+			extraStrategies = rest
 			strategies = only
 			hydra.Logf("слот %s (%s): стратегий %d", slotName, slotSpec, len(only))
 		} else {
@@ -157,6 +165,7 @@ func StartTunnel(dir string, tunFd int) string {
 		return r(ctx, d, s)
 	}
 	hydra.SetSlotLocked(slotSpec != "")
+	hydra.SetSlotRelax(0)
 	hydra.ResetAppFlows() // патч 46: таблица потоков — на текущую сессию
 	acc := primaryAccount(dir)
 	if sacc != nil {
@@ -185,12 +194,6 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.NetKey = currentNetKey
 	cfg.NetChanged = netEvents
 	cfg.SoftFallback = currentFallback()
-	if sacc != nil {
-		// Патч 48: «Особое подключение» работает по конфигам слота. Ограничения по дата-центрам здесь не применяем:
-		// окна «все адреса ведут в запрещённые дата-центры» в этом режиме быть не должно.
-		cfg.Policy = nil
-		cfg.SoftFallback = true
-	}
 	cfg.DropV6 = stripMask(acc.AddrV6) == "" || !currentIPv6()
 	cfg.Rotate = currentRotate()
 	cfg.ServiceGate = currentGate()
@@ -198,6 +201,7 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.UpTimeout = time.Duration(currentUpTimeout()) * time.Millisecond
 	cfg.NetAlive = realNetAlive
 	cfg.Allow = allow
+	cfg.ExtraStrategies = extraStrategies
 	cfg.NetState = realNetState
 	cfg.WLScan = realWLScan
 	cfg.CanRun = func(s hydra.Strategy) bool { return wgp.CanRun(s) } // wgp может быть nil: метод это учитывает
