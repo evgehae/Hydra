@@ -18,7 +18,12 @@ class BootReceiver : BroadcastReceiver() {
         if (!ok) return
         val prefs = Prefs(context)
         val replaced = a == Intent.ACTION_MY_PACKAGE_REPLACED
-        if (!prefs.autoStart && !(replaced && prefs.wantConnected)) return
+        // Патч 47: после обновления APK поднимаем VPN только если он был включён (раньше при autoStart он включался и после ручного выключения)
+        if (replaced) {
+            if (!prefs.wantConnected) return
+        } else if (!prefs.autoStart) {
+            return
+        }
         if (VpnService.prepare(context) != null) {
             Log.w("Hydra", "автозапуск: нет разрешения на VPN — открой приложение один раз")
             return

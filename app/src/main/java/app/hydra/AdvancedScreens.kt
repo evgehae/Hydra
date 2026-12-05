@@ -72,8 +72,22 @@ fun AdvancedScreen(
                 if (err.isNullOrBlank()) "OK: аккаунт импортирован" else "FAIL: $err"
             } else {
                 try {
-                    val r = mobile.Mobile.importFullState(dir, text)
-                    "OK: полный бэкап\n" + (r ?: "")
+                    val r = mobile.Mobile.importFullState(dir, text) ?: ""
+                    if (r.startsWith("FAIL")) {
+                        // Патч 47: раньше к ответу Go всегда приписывалось «OK», даже когда восстановление не удалось
+                        "FAIL: " + r.removePrefix("FAIL").trim()
+                    } else {
+                        val applied = try {
+                            val js = org.json.JSONObject(r.substringAfter('\n', "{}"))
+                            val sb = StringBuilder()
+                            if (js.has("protocol")) { prefs.protocol = js.optString("protocol", prefs.protocol); sb.append("протокол ") }
+                            if (js.has("parallel")) { prefs.parallel = js.optBoolean("parallel", prefs.parallel); sb.append("параллелизм ") }
+                            if (js.has("tgGate")) { prefs.tgGate = js.optBoolean("tgGate", prefs.tgGate); sb.append("проверка Telegram ") }
+                            if (js.has("useRoot")) { prefs.useRoot = js.optBoolean("useRoot", prefs.useRoot); sb.append("root ") }
+                            sb.toString().trim()
+                        } catch (_: Throwable) { "" }
+                        "OK: полный бэкап восстановлен (аккаунты" + (if (applied.isNotEmpty()) "; настройки: $applied" else "") + ")"
+                    }
                 } catch (e: Throwable) {
                     "FAIL: " + (e.message ?: "")
                 }

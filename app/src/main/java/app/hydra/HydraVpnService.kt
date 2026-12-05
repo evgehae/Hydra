@@ -531,6 +531,7 @@ class HydraVpnService : VpnService() {
         if (prefs.splitOnlySelected) {
             var any = false
             for (p in apps) {
+                if (p == packageName) continue // патч 47: собственные соединения ядра не должны попадать в собственный TUN
                 try {
                     b.addAllowedApplication(p)
                     any = true
@@ -986,8 +987,24 @@ private fun effectiveProtocol(): String {
      * hard  — full + очистка своего временного состояния (AI-DNS cache, cacheDir files)
      * root  — hard + root clearAppCache + при повторе force-stop
      */
+    @Volatile private var healBusyUntil = 0L
+
     private fun performHeal(level: String, manual: Boolean, reason: String) {
         val prefs = Prefs(this)
+        // Патч 47: автолечение не имеет права включить VPN, который пользователь выключил (фоновая проверка могла успеть
+        // отправить performHeal уже после stopVpn), и два механизма не должны запускать лечение одновременно.
+        if (!manual) {
+            if (!prefs.wantConnected) {
+                jlog("RECOVERY_SKIPPED: VPN выключен пользователем — автолечение отменено (level=$level reason=$reason)")
+                return
+            }
+            val nowH = System.currentTimeMillis()
+            if (nowH < healBusyUntil) {
+                jlog("RECOVERY_SKIPPED: восстановление уже запущено другим механизмом (level=$level reason=$reason)")
+                return
+            }
+            healBusyUntil = nowH + 8_000L
+        }
         jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
         tunnelUpSince = 0L
         ytFailStreak = 0
@@ -1030,7 +1047,7 @@ private fun effectiveProtocol(): String {
                         cache?.listFiles()?.forEach { f ->
                             try {
                                 if (f.isFile) f.delete()
-                                else if (f.isDirectory && (f.name == "reports" || f.name.startsWith("hydra"))) {
+                                else if (f.isDirectory && f.name != "reports" && f.name.startsWith("hydra")) { // патч 47: сохранённые отчёты диагностики не трогаем
                                     f.deleteRecursively()
                                 }
                             } catch (_: Throwable) { }
@@ -1060,7 +1077,7 @@ private fun effectiveProtocol(): String {
                     try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
                     closeTun()
                     // Если уже был root-уровень недавно — force-stop (последнее средство)
-                    val doForceStop = healAttemptsInWindow >= 3
+                    val doForceStop = false // патч 47: force-stop собственного приложения гасил и START_STICKY, и автозапуск: Гидра оставалась выключенной до ручного запуска
                     if (doForceStop) {
                         jlog("RECOVERY_ROOT force-stop package (sticky/autostart поднимут снова)")
                         handler.postDelayed({
@@ -1079,6 +1096,7 @@ private fun effectiveProtocol(): String {
                 }
                 else -> {
                     jlog("RECOVERY_UNKNOWN level=$level → full")
+                    healBusyUntil = 0L
                     performHeal("full", manual, reason)
                 }
             }
