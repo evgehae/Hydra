@@ -518,7 +518,7 @@ func (m *Memory) MarkDead(nk, id string, d time.Duration) {
 
 func (m *Memory) deadPenaltyLocked(nk, id string) float64 {
 	if until, ok := m.Dead[nk+"|"+id]; ok && time.Now().Unix() < until {
-		return -2
+		return -100 // патч 50: было -2 и не успевало отодвинуть сильную стратегию; «мёртвая» должна идти последней
 	}
 	return 0
 }
@@ -547,6 +547,21 @@ func (e *Engine) MarkActiveBad(reason string) {
 	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
 	e.cfg.Mem.Record(nk, st.Strategy, false, 0)
 	Logf("☠ %s: приложения не получают ответов через %s — отодвигаю стратегию на 4 минуты", reason, st.Strategy)
+}
+
+// SkipCurrent (патч 50): «сменить стратегию вручную» — текущая на 4 минуты в конец очереди (без штрафа в статистике)
+// и мягкое переключение на следующую (горячий резерв, если он есть).
+func (e *Engine) SkipCurrent() string {
+	st := e.Status()
+	if st.Strategy == "" || e.cfg.Mem == nil {
+		return ""
+	}
+	nk := e.cfg.NetKey()
+	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
+	_ = e.cfg.Mem.Save() // сразу на диск: следующий старт ядра грузит память из файла
+	e.TestFailover()
+	Logf("🔁 ручная смена стратегии: %s отодвинута на 4 минуты", st.Strategy)
+	return st.Strategy
 }
 
 // ForgetAll стирает опыт по всем сетям (аккаунты и настройки не трогает).
