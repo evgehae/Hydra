@@ -295,6 +295,17 @@ func TestFailover() {
 	}
 }
 
+// SkipCurrent: ручная смена стратегии (кнопка на главном экране). Возвращает ID отодвинутой стратегии или "".
+func SkipCurrent() string {
+	vpnMu.Lock()
+	e := vpnEngine
+	vpnMu.Unlock()
+	if e == nil {
+		return ""
+	}
+	return e.SkipCurrent()
+}
+
 // MarkActiveBad: служба сообщает, что приложения не получают ответов через текущую стратегию (патч 45).
 func MarkActiveBad(reason string) {
 	vpnMu.Lock()
