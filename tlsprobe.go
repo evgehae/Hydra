@@ -33,6 +33,7 @@ type tcpSeg struct {
 	seq, ack uint32
 	flags    byte
 	payload  int
+	po       int // смещение начала полезной нагрузки в пакете
 }
 
 // parseTCPFrom разбирает IPv4-TCP пакет от from:fport к нам на dport.
@@ -64,6 +65,7 @@ func parseTCPFrom(pkt []byte, from net.IP, fport, dport uint16) (tcpSeg, bool) {
 		ack:     binary.BigEndian.Uint32(t[8:]),
 		flags:   t[13],
 		payload: len(t) - off,
+		po:      ihl + off,
 	}, true
 }
 
@@ -156,6 +158,8 @@ type tlsProbe struct {
 	srvISN uint32
 	synack bool
 	rst    bool
+	head   [6]byte // первые байты ответа сервера: заголовок TLS-записи и тип рукопожатия (патч 47)
+	haveHd bool
 	segs   map[uint32]int
 	ackc   chan struct{}
 	datac  chan struct{}
@@ -190,6 +194,10 @@ func (p *tlsProbe) feed(pkt []byte) bool {
 	}
 	if sg.payload > 0 {
 		p.segs[sg.seq] = sg.payload
+		if p.synack && sg.seq == p.srvISN+1 && sg.payload >= 6 && len(pkt) >= sg.po+6 {
+			copy(p.head[:], pkt[sg.po:sg.po+6])
+			p.haveHd = true
+		}
 		select {
 		case p.datac <- struct{}{}:
 		default:
@@ -198,13 +206,39 @@ func (p *tlsProbe) feed(pkt []byte) bool {
 	return true
 }
 
+// state: сколько байт ответа получено БЕЗ ПРОПУСКОВ с начала потока сервера (патч 47: раньше считалась сумма любых сегментов,
+// и дыры в потоке засчитывались как успех).
 func (p *tlsProbe) state() (total int, rst bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, n := range p.segs {
+	next := p.srvISN + 1
+	for {
+		n, ok := p.segs[next]
+		if !ok {
+			break
+		}
 		total += n
+		next += uint32(n)
 	}
 	return total, p.rst
+}
+
+// kind: чем начинается ответ сервера: "hello" (ServerHello), "alert" (TLS-alert), "other" (не TLS: страница блокировки,
+// подмена), "" (начала потока ещё нет).
+func (p *tlsProbe) kind() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.haveHd {
+		return ""
+	}
+	h := p.head
+	switch {
+	case h[0] == 0x16 && h[1] == 0x03 && h[5] == 0x02:
+		return "hello"
+	case h[0] == 0x15 && h[1] == 0x03:
+		return "alert"
+	}
+	return "other"
 }
 
 // tlsProbeTo: настоящее начало TLS-сессии к dst:443 через эту карту. Возвращает время до первых данных,
@@ -272,7 +306,14 @@ func (d *attemptDev) tlsProbeTo(ctx context.Context, dst net.IP, sni string, tim
 	resend := time.After(1500 * time.Millisecond)
 	for {
 		total, rst := p.state()
+		k := p.kind()
+		if k == "alert" && total >= 7 {
+			return time.Since(t0), total, nil // сервер ответил TLS-alert: путь живой, данные идут
+		}
 		if total >= tlsProbeWant {
+			if k == "other" {
+				return 0, total, errors.New("ответ не похож на TLS (страница блокировки или подмена)")
+			}
 			return time.Since(t0), total, nil
 		}
 		if rst && total == 0 {

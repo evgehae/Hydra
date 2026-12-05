@@ -38,7 +38,10 @@ type Memory struct {
 	// Патч 4 / flow + bandit (нужны profiles.go / race.go)
 	Flow   map[string][]int `json:"flow,omitempty"` // жизнь потоков по сетям (секунды)
 	bandit bool             // включено ли «исследование» (bandit)
-	dead   map[string]time.Time // стратегии, через которые после подключения не дошёл ни один сервис: до какого времени отодвинуты в конец очереди
+	// Патч 47: стратегии, через которые после подключения не дошёл ни один сервис: ключ «сеть|стратегия» → до какого времени (unix)
+	// отодвинуты в конец очереди. Раньше хранилось только в памяти процесса и терялось при каждом перезапуске ядра
+	// (Memory загружается заново в StartTunnel), из-за чего «отодвигание» после самолечения не работало.
+	Dead map[string]int64 `json:"dead,omitempty"`
 }
 
 func LoadMemory(path string) (*Memory, error) {
@@ -59,6 +62,11 @@ func LoadMemory(path string) (*Memory, error) {
 	}
 	if m.Nets == nil {
 		m.Nets = map[string]map[string]*stat{}
+	}
+	for k, until := range m.Dead { // просроченные запреты не храним
+		if until <= time.Now().Unix() {
+			delete(m.Dead, k)
+		}
 	}
 	if m.Flow == nil {
 		m.Flow = map[string][]int{}

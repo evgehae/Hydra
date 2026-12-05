@@ -509,14 +509,15 @@ func (m *Memory) MarkDead(nk, id string, d time.Duration) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.dead == nil {
-		m.dead = map[string]time.Time{}
+	if m.Dead == nil {
+		m.Dead = map[string]int64{}
 	}
-	m.dead[nk+"|"+id] = time.Now().Add(d)
+	m.Dead[nk+"|"+id] = time.Now().Add(d).Unix()
+	m.saveSoonLocked()
 }
 
 func (m *Memory) deadPenaltyLocked(nk, id string) float64 {
-	if until, ok := m.dead[nk+"|"+id]; ok && time.Now().Before(until) {
+	if until, ok := m.Dead[nk+"|"+id]; ok && time.Now().Unix() < until {
 		return -2
 	}
 	return 0
@@ -573,8 +574,8 @@ func (m *Memory) ForgetAll() {
 	for k := range m.Svc {
 		delete(m.Svc, k)
 	}
-	for k := range m.dead {
-		delete(m.dead, k)
+	for k := range m.Dead {
+		delete(m.Dead, k)
 	}
 	m.saveSoonLocked()
 }
