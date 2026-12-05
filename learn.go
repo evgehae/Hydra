@@ -42,6 +42,17 @@ func preferFamilyForNet(nk string) string {
 
 func (e *Engine) allStrategies(nk string) []Strategy {
 	out := append([]Strategy(nil), e.cfg.Strategies...)
+	if SlotRelaxLevel() >= 1 && len(e.cfg.ExtraStrategies) > 0 {
+		seen := map[string]bool{}
+		for _, s := range out {
+			seen[s.ID] = true
+		}
+		for _, s := range e.cfg.ExtraStrategies {
+			if !seen[s.ID] {
+				out = append(out, s)
+			}
+		}
+	}
 	for _, s := range e.cfg.Mem.Generated(nk) {
 		if e.cfg.Allow == nil || e.cfg.Allow(s) { // придуманные стратегии чужого протокола не подмешиваем
 			out = append(out, s)

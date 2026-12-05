@@ -34,6 +34,7 @@ type Runner func(ctx context.Context, dev PacketDevice, s Strategy) error
 type EngineConfig struct {
 	LocalIP      net.IP // IPv4-адрес внутри туннеля (из аккаунта)
 	Strategies   []Strategy
+	ExtraStrategies []Strategy // патч 49: запас для слота: подключается, когда стратегии слота исчерпаны (SlotRelaxLevel>=1)
 	Runner       Runner
 	Policy       *ColoPolicy
 	SoftFallback bool // если все адреса ведут в запрещённый дата-центр — всё равно подключиться
@@ -794,16 +795,15 @@ func (e *Engine) Run(ctx context.Context) error {
 		blockedNow := sawBlocked || (ran == 0 && skipped > 0)
 		if blockedNow && !e.soft {
 			e.blockedRounds++
-			Logf("🔄 круг %d: адреса ведут в запрещённые дата-центры — пополняю набор стратегий и пробую другие пути", e.blockedRounds)
+			Logf("🔄 круг %d: адреса ведут в запрещённые дата-центры — пополняю набор стратегий и пробую другие пути (запрещённый дата-центр не принимаю)", e.blockedRounds)
 			e.grow(nk)
 			e.clearBadColos(nk)
-			if e.blockedRounds >= 2 {
-				e.soft = true
-				e.softUntil = time.Now().Add(15 * time.Minute)
-				e.blockedRounds = 0
+			// Патч 49: НИКАКОГО «принимаю любой дата-центр» — в запрещённом (DME) у пользователя ничего не работает.
+			// Для слота особого подключения расширяем набор стратегий (его семейства оказалось мало); в основном режиме продолжаем
+			// пополнять стратегии и перебирать, с паузой не больше 3 с.
+			if slotIsLocked() && SlotRelaxUp() {
+				Logf("🔄 слот: адреса его семейства ведут в запрещённые дата-центры — подключаю остальные стратегии (дата-центр по-прежнему не из запрещённых)")
 				blocked = map[string]time.Time{}
-				e.clearBadColos("")
-				Logf("⚠ ограниченные дата-центры два круга подряд: принимаю любой дата-центр на 15 минут, потом вернусь к правилам")
 				continue
 			}
 		} else if ran > 0 && !sawBlocked {

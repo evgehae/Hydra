@@ -124,3 +124,14 @@ func SetSlotLocked(on bool) {
 }
 
 func slotIsLocked() bool { return atomic.LoadInt32(&slotLocked) == 1 }
+
+// Патч 49: «расширение слота». Слот особого подключения ограничивает стратегии семейством (wg:j4,h3…). Если все адреса
+// этого семейства сейчас ведут в запрещённый дата-центр, подключаем остальные стратегии (дата-центр по-прежнему должен быть разрешённым).
+var slotRelax int32
+
+func SetSlotRelax(level int) { atomic.StoreInt32(&slotRelax, int32(level)) }
+
+func SlotRelaxLevel() int { return int(atomic.LoadInt32(&slotRelax)) }
+
+// SlotRelaxUp повышает уровень один раз; true, если уровень действительно изменился.
+func SlotRelaxUp() bool { return atomic.CompareAndSwapInt32(&slotRelax, 0, 1) }
