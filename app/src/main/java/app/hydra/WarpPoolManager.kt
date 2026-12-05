@@ -309,6 +309,32 @@ class WarpPoolManager(
         return true
     }
 
+    /**
+     * Активный слот не подключается (ядро в состоянии connecting/reconnecting/failed дольше ~40 с): переходим на следующий.
+     * Слот, который не подключился ни разу и подвёл второй раз, удаляется вместе с аккаунтом, а взамен создаётся новый.
+     * @return true, если выбран другой слот (службе нужно перезапустить туннель).
+     */
+    @Synchronized
+    fun onConnectFailure(): Boolean {
+        load()
+        val a = active ?: return false
+        entries = entries.map { if (it.id == a.id) it.copy(fails = it.fails + 1, okYt = false, note = "не подключается") else it }
+        noteType(a.type, false)
+        val a2 = entries.firstOrNull { it.id == a.id } ?: return false
+        if (a2.fails >= 2 && a2.successes == 0) {
+            dropAccounts(listOf(a2))
+            entries = entries.filter { it.id != a.id }
+        }
+        val next = entries.filter { it.id != a.id }.maxByOrNull { it.score() }
+        scheduleReplenish()
+        if (next == null) {
+            save()
+            return false
+        }
+        setActive(next.id, asPrimary = true)
+        return true
+    }
+
     // ---------------------------------------------------------------- опрос резервов (вручную)
 
     /** Опросить следующий слот по кругу: временно активировать, перезапустить, дождаться проверки, вернуть основной. */

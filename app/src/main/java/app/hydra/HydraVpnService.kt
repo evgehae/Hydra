@@ -211,6 +211,7 @@ class HydraVpnService : VpnService() {
                 prefsNow.lastColo = colo
                 prefsNow.lastPingMs = rtt
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
+                try { watchSlotConnect(prefsNow, raw) } catch (_: Throwable) { }
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L
                     ytFailStreak = 0 // патч 44: после перезапуска «первый провал» не складывается со старым
@@ -218,6 +219,13 @@ class HydraVpnService : VpnService() {
                     tunnelUpSince = System.currentTimeMillis()
                     lastUpStrategy = strategy
                     ytFailStreak = 0
+                    if (prefsNow.specialWarpMode) {
+                        // Патч 48: подключились — проверка слота сразу (через ~11 с), а не «ожидает проверки» до следующего планового круга
+                        handler.postDelayed({
+                            pendingImmediateCheck = true
+                            maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                        }, 11_000)
+                    }
                 }
                 if (raw.startsWith("up")) {
                     restartFails = 0
@@ -701,6 +709,25 @@ private fun effectiveProtocol(): String {
      * Self-heal: проверка реального пути через туннель + лестница восстановления.
      * Журнал: HEALTH_CHECK_*, TUNNEL_DEGRADED, RECOVERY_*, TUN_RECREATED, CACHE_CLEARED.
      */
+    private var connFailSince = 0L
+    private var lastSlotSwitchAt = 0L
+
+    /** Патч 48: особое подключение не должно «ждать»: слот, который не подключается ~40 с, меняется на следующий. */
+    private fun watchSlotConnect(prefs: Prefs, raw: String) {
+        if (!prefs.specialWarpMode || WarpPoolManager.appliedSlot.isEmpty()) { connFailSince = 0L; return }
+        val bad = raw.startsWith("failed") || raw.startsWith("reconnecting") || raw.startsWith("connecting")
+        if (!bad) { connFailSince = 0L; return }
+        val now = System.currentTimeMillis()
+        if (connFailSince == 0L) { connFailSince = now; return }
+        if (now - connFailSince > 40_000L && now - lastSlotSwitchAt > 60_000L) {
+            lastSlotSwitchAt = now
+            connFailSince = 0L
+            jlog("SPECIAL_POOL: слот не подключается 40 с — переключаюсь на следующий")
+            val sw = WarpPoolHolder.get(applicationContext).onConnectFailure()
+            if (sw) handler.post { performHeal("full", manual = false, reason = "special pool: слот не подключается") }
+        }
+    }
+
     private var lastAppStats = LongArray(4)
     private var quicDeadStreak = 0
 
