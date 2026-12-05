@@ -18,6 +18,8 @@ object AppPreset {
         // мессенджеры, видео
         "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram",
         "com.whatsapp", "com.whatsapp.w4b",
+        // Instagram (патч 50: по умолчанию в туннеле) и Threads
+        "com.instagram.android", "com.instagram.lite", "com.instagram.barcelona",
         "com.google.android.youtube", "app.revanced.android.youtube", "com.vanced.android.youtube",
         // YouTube на ТВ и его клиенты (SmartTube, YouTube Next и др.), плеер ottplay
         "com.google.android.youtube.tv", "org.smarttube.alex", "com.liskovsoft.smarttubetv", "com.liskovsoft.smarttubetv.beta",
@@ -34,7 +36,7 @@ object AppPreset {
     /** Подписи (в нижнем регистре): приложение берём, если в подписи есть ВСЕ слова из группы. */
     private val labelGroups = listOf(
         listOf("lucky", "patcher"), listOf("grok"), listOf("magisk"), listOf("lsposed"), listOf("xnxx"),
-        listOf("smarttube"), listOf("youtube"), listOf("ottplay")
+        listOf("smarttube"), listOf("youtube"), listOf("ottplay"), listOf("instagram")
     )
 
     private fun installed(ctx: Context, pkg: String): Boolean =

@@ -20,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,6 +61,11 @@ fun SpecialWarpScreen(
     var busy by remember { mutableStateOf(false) }
     var entries by remember { mutableStateOf(pool.pool) }
     var detailsId by remember { mutableStateOf<String?>(null) }
+    var editId by remember { mutableStateOf<String?>(null) }
+    var editName by remember { mutableStateOf("") }
+    var editType by remember { mutableStateOf("") }
+    var editSpec by remember { mutableStateOf("") }
+    var editError by remember { mutableStateOf("") }
 
     fun refresh() {
         pool.load()
@@ -266,12 +272,20 @@ fun SpecialWarpScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
+                        Text(
+                            if (e.locked) "🔒" else "🔓",
+                            modifier = Modifier
+                                .clickable { pool.setLocked(e.id, !e.locked); refresh() }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            fontSize = 18.sp,
+                        )
                         if (e.active) {
                             Text("активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
                         }
                     }
                     Text(
                         WarpPoolManager.typeLabel(e.type) +
+                            (if (e.customSpec.isNotBlank()) " [${e.customSpec}]" else "") +
                             (if (e.colo.isNotBlank()) " · ${e.colo}" else "") +
                             (if (e.rttMs > 0) " · ${e.rttMs} мс" else "") +
                             " · ${e.statusLabel()}",
@@ -296,6 +310,13 @@ fun SpecialWarpScreen(
                         TextButton(onClick = { detailsId = e.id }) {
                             Text("Подробно")
                         }
+                        TextButton(onClick = {
+                            editId = e.id
+                            editName = e.name
+                            editType = e.type
+                            editSpec = e.customSpec
+                            editError = ""
+                        }) { Text("Изменить") }
                     }
                 }
             }
@@ -351,7 +372,9 @@ fun SpecialWarpScreen(
                 TextButton(onClick = { detailsId = null }) { Text("Закрыть") }
             },
             dismissButton = {
-                if (!det.active) {
+                if (det.locked) {
+                    Text("🔒 под замком: сними замок, чтобы удалить", style = MaterialTheme.typography.bodySmall)
+                } else if (!det.active) {
                     TextButton(
                         onClick = {
                             pool.remove(det.id)
@@ -361,6 +384,64 @@ fun SpecialWarpScreen(
                     ) { Text("Удалить") }
                 }
             },
+        )
+    }
+
+    // Патч 50: правка слота
+    val ed = editId?.let { pool.entry(it) }
+    if (ed != null) {
+        AlertDialog(
+            onDismissRequest = { editId = null },
+            title = { Text("${ed.name} — изменить") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Название") },
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val types = pool.typesOfSameKind(ed.type)
+                    TextButton(onClick = {
+                        val i = types.indexOf(editType)
+                        editType = types[(i + 1).coerceAtLeast(0) % types.size]
+                    }) { Text("Тип: ${WarpPoolManager.typeLabel(editType)}  ▸") }
+                    Text(
+                        "Аккаунт у слота свой и от типа не меняется; тип задаёт, какие стратегии он использует. Вид (WireGuard / MASQUE) сменить нельзя.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = editSpec,
+                        onValueChange = { editSpec = it },
+                        label = { Text("Маска стратегий (необязательно)") },
+                        placeholder = { Text("wg:j4,h3") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "Примеры: wg:j4,h3 · wg:q3,q3r · wg:* · h3:* · h2:*. Пусто — по типу.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (editError.isNotEmpty()) {
+                        Text(editError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val err = pool.updateEntry(ed.id, editName, editType, editSpec)
+                    if (err.isNotEmpty()) {
+                        editError = err
+                    } else {
+                        val wasActive = ed.active
+                        editId = null
+                        refresh()
+                        if (wasActive) vpn.resetTunnel("full", "изменён слот ${ed.name}")
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { editId = null }) { Text("Отмена") } },
         )
     }
 }

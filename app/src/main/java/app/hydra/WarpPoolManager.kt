@@ -55,6 +55,12 @@ class WarpPoolManager(
         val note: String = "",
         /** Полный текст WireGuard/Amnezia конфига слота для «Подробно». */
         val confText: String = "",
+        /** Патч 50: замок — слот не удаляется ни опросом, ни чисткой, ни заменой при сбое. */
+        val locked: Boolean = false,
+        /** Патч 50: своя маска стратегий (например wg:j4,h3); пусто — по типу слота. */
+        val customSpec: String = "",
+        /** Патч 50: сколько проверок подряд слот показал красным. */
+        val redStreak: Int = 0,
     ) {
         fun score(): Double {
             val svc = (if (okYt) 4.0 else 0.0) + (if (okTg) 0.5 else 0.0)
@@ -133,6 +139,9 @@ class WarpPoolManager(
                     createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                     note = o.optString("note"),
                     confText = o.optString("confText"),
+                    locked = o.optBoolean("locked"),
+                    customSpec = o.optString("customSpec"),
+                    redStreak = o.optInt("redStreak"),
                 )
             }
             entries = list
@@ -165,6 +174,9 @@ class WarpPoolManager(
                 put("createdAt", e.createdAt)
                 put("note", e.note)
                 put("confText", e.confText)
+                put("locked", e.locked)
+                put("customSpec", e.customSpec)
+                put("redStreak", e.redStreak)
             })
         }
         prefs.specialWarpPoolJson = arr.toString()
@@ -270,6 +282,7 @@ class WarpPoolManager(
                     fails = if (!okYt && countFail) e.fails + 1 else e.fails,
                     lastOk = if (okYt) now else e.lastOk,
                     lastCheck = now,
+                    redStreak = if (okYt) 0 else e.redStreak + 1,
                     note = if (okYt) "yt ok" else if (countFail) "yt fail (tg=$okTg)" else "yt сомнителен, перепроверка",
                 )
             }
@@ -289,19 +302,22 @@ class WarpPoolManager(
      */
     @Synchronized
     fun failoverFrom(failedId: String, removeFailed: Boolean = true): Boolean {
-        if (removeFailed) {
-            val gone = entries.firstOrNull { it.id == failedId }
-            if (gone != null) {
-                noteType(gone.type, false)
+        val gone = entries.firstOrNull { it.id == failedId }
+        if (gone != null) noteType(gone.type, false)
+        if (removeFailed && gone != null) {
+            if (gone.locked) {
+                // Патч 50: слот под замком не удаляем — только помечаем и уходим на другой
+                entries = entries.map { if (it.id == failedId) it.copy(okYt = false, note = "под замком: не удаляю") else it }
+            } else {
                 dropAccounts(listOf(gone))
+                entries = entries.filter { it.id != failedId }
             }
-            entries = entries.filter { it.id != failedId }
         }
-        val next = entries.filter { it.okYt }.maxByOrNull { it.score() }
-            ?: entries.maxByOrNull { it.score() }
+        val others = entries.filter { it.id != failedId }
+        val next = others.filter { it.okYt }.maxByOrNull { it.score() } ?: others.maxByOrNull { it.score() }
         scheduleReplenish()
         if (next == null) {
-            primaryId = ""
+            if (entries.none { it.id == failedId }) primaryId = ""
             save()
             return false
         }
@@ -321,7 +337,7 @@ class WarpPoolManager(
         entries = entries.map { if (it.id == a.id) it.copy(fails = it.fails + 1, okYt = false, note = "не подключается") else it }
         noteType(a.type, false)
         val a2 = entries.firstOrNull { it.id == a.id } ?: return false
-        if (a2.fails >= 2 && a2.successes == 0) {
+        if (a2.fails >= 2 && a2.successes == 0 && !a2.locked) {
             dropAccounts(listOf(a2))
             entries = entries.filter { it.id != a.id }
         }
@@ -430,7 +446,7 @@ class WarpPoolManager(
             val now = System.currentTimeMillis()
 
             // 1) слоты патчей 33–38 были только подписями: аккаунта в ядре у них нет
-            val legacy = entries.filter { slotAccountId(it.id).isEmpty() }
+            val legacy = entries.filter { !it.locked && slotAccountId(it.id).isEmpty() }
             if (legacy.isNotEmpty()) {
                 entries = entries.filter { e -> legacy.none { it.id == e.id } }
                 if (legacy.any { it.id == primaryId }) primaryId = ""
@@ -439,10 +455,15 @@ class WarpPoolManager(
 
             // 2) безнадёжные резервы
             val before = entries
+            // Красные слоты чистим только когда сеть заведомо жива (активный слот сейчас зелёный): иначе обрыв сети удалил бы хорошие
+            val netOk = active?.okYt == true
             entries = entries.filter { e ->
-                if (e.id == primaryId || e.active) return@filter true
+                if (e.locked || e.id == primaryId || e.active) return@filter true
                 if (e.fails >= 3 && e.successes == 0) return@filter false
                 if (e.fails >= 5 && now - e.lastOk > 20 * 60_000L) return@filter false
+                // Патч 50: красный слот, который не оживает, удаляется и заменяется новым
+                if (netOk && !e.okYt && e.lastCheck > 0 &&
+                    (e.redStreak >= 2 || (e.fails >= 1 && now - e.lastOk > 30 * 60_000L))) return@filter false
                 true
             }
             val removed = before.filter { b -> entries.none { it.id == b.id } }
@@ -575,6 +596,7 @@ class WarpPoolManager(
     @Synchronized
     fun remove(id: String) {
         val gone = entries.firstOrNull { it.id == id } ?: return
+        if (gone.locked) return // патч 50: под замком не удаляется (сначала снять замок)
         entries = entries.filter { it.id != id }
         dropAccounts(listOf(gone))
         if (primaryId == id) primaryId = ""
@@ -589,11 +611,54 @@ class WarpPoolManager(
 
     @Synchronized
     fun clear() {
-        dropAccounts(entries)
-        entries = emptyList()
-        primaryId = ""
+        dropAccounts(entries.filter { !it.locked })
+        entries = entries.filter { it.locked } // патч 50: слоты под замком остаются
+        if (entries.none { it.id == primaryId }) primaryId = ""
         save()
     }
+
+    /** Патч 50: замок на слоте. */
+    @Synchronized
+    fun setLocked(id: String, locked: Boolean) {
+        entries = entries.map { if (it.id == id) it.copy(locked = locked) else it }
+        save()
+    }
+
+    /**
+     * Патч 50: правка слота. Менять можно имя, тип (только в пределах того же вида: WireGuard-типы между собой,
+     * MASQUE между собой; вид задаётся аккаунтом при создании) и свою маску стратегий (wg:j4,h3 / h3:* / h2:*).
+     * @return текст ошибки или пустая строка.
+     */
+    @Synchronized
+    fun updateEntry(id: String, name: String, type: String, customSpec: String): String {
+        val e = entries.firstOrNull { it.id == id } ?: return "слот не найден"
+        val spec = customSpec.trim().lowercase()
+        if (spec.isNotEmpty() && !Regex("^(wg|h3|h2):[a-z0-9*,]*$").matches(spec)) {
+            return "Маска должна быть вида wg:j4,h3 или wg:* или h3:* или h2:*"
+        }
+        val sameKind = type.startsWith("masque") == e.type.startsWith("masque")
+        entries = entries.map {
+            if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }, type = if (sameKind) type else it.type, customSpec = spec, note = "изменён вручную") else it
+        }
+        save()
+        return ""
+    }
+
+    /** Патч 50: быстрая смена — следующий по списку слот (по кругу). Возвращает текст для сообщения. */
+    @Synchronized
+    fun switchNext(): String {
+        load()
+        val list = entries
+        if (list.size < 2) return "В пуле нет другого конфига"
+        val cur = list.indexOfFirst { it.active }
+        val next = list[(cur + 1).coerceAtLeast(0) % list.size]
+        setActive(next.id, asPrimary = true)
+        return "Переключаю на ${next.name} (${typeLabel(next.type)})"
+    }
+
+    fun typesOfSameKind(type: String): List<String> =
+        if (type.startsWith("masque")) listOf("masque_h3", "masque_h2")
+        else listOf("amnezia", "amnezia_quic", "amnezia_stun", "wireguard")
 
     fun entry(id: String): Entry? = entries.firstOrNull { it.id == id }
 
@@ -627,7 +692,7 @@ class WarpPoolManager(
                         val o = arr.getJSONObject(i)
                         if (want.isNotEmpty() && o.optString("id") == want) {
                             id = want
-                            spec = specFor(o.optString("type"))
+                            spec = o.optString("customSpec").ifBlank { specFor(o.optString("type")) }
                             break
                         }
                     }

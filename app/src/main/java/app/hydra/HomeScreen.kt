@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -221,6 +222,31 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant
             )
+        }
+
+        // Патч 50: быстрая смена конфига / стратегии
+        if (up) {
+            Spacer(Modifier.height(12.dp))
+            IconButton(onClick = {
+                val pool = warpPool
+                if (prefs.specialWarpMode && pool != null) {
+                    val msg = pool.switchNext()
+                    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    if (msg.startsWith("Переключаю")) vpn.resetTunnel("full", "быстрая смена слота")
+                } else {
+                    val old = try { mobile.Mobile.skipCurrent() } catch (_: Throwable) { "" }
+                    android.widget.Toast.makeText(
+                        ctx,
+                        if (old.isEmpty()) "Сменить нечего: стратегия ещё не выбрана" else "Меняю стратегию: $old отодвинута на 4 минуты",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    // при параллельном режиме переключит горячий резерв; без него — мягкий перезапуск (отодвинутая стратегия пойдёт последней)
+                    if (old.isNotEmpty() && !prefs.parallel) vpn.resetTunnel("soft", "быстрая смена стратегии")
+                }
+            }) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Сменить конфиг", tint = scheme.primary)
+            }
+            Text("Сменить конфиг", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
 
         // PATCH35: статус особого подключения

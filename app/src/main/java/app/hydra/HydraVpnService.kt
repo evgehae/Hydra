@@ -43,6 +43,7 @@ class HydraVpnService : VpnService() {
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var cellCallback: ConnectivityManager.NetworkCallback? = null
     private var forceCell = false
+    private var boundNet: Network? = null // патч 50: сеть, к которой сейчас привязан процесс
     private var forceType = NetworkCapabilities.TRANSPORT_CELLULAR   // какой канал принудительно: мобильный / Wi-Fi / проводной
 
     /** TUN живёт в службе: при перезапуске ядра интерфейс не пропадает, и трафик не уходит мимо VPN. */
@@ -430,11 +431,30 @@ class HydraVpnService : VpnService() {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     handler.post {
-                        if (started) return@post
+                        if (started) {
+                            // Патч 50: принудительная сеть вернулась — привязываемся к ней заново (раньше привязка оставалась на пропавшей сети)
+                            if (boundNet == null) {
+                                try { cm().bindProcessToNetwork(network); boundNet = network } catch (t: Throwable) { }
+                                jlog("служба: принудительная сеть появилась снова — привязываюсь к ней")
+                            }
+                            return@post
+                        }
                         started = true
                         cellWaiting = false
-                        try { cm().bindProcessToNetwork(network) } catch (t: Throwable) { }
+                        try { cm().bindProcessToNetwork(network); boundNet = network } catch (t: Throwable) { }
                         establishAndRun()
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    handler.post {
+                        if (network == boundNet) {
+                            // Патч 50: принудительная сеть пропала — процесс оставался привязан к ней, сокеты Гидры уходили в никуда,
+                            // а VPN выглядел «подключённым». Снимаем привязку: пока идём по доступной сети.
+                            boundNet = null
+                            try { cm().bindProcessToNetwork(null); boundNet = null } catch (t: Throwable) { }
+                            jlog("служба: принудительная сеть пропала — снимаю привязку, иду по доступной сети")
+                        }
                     }
                 }
             }
@@ -1220,7 +1240,7 @@ private fun effectiveProtocol(): String {
         netCallback = null
         try { cellCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
         cellCallback = null
-        try { cm().bindProcessToNetwork(null) } catch (t: Throwable) { }
+        try { cm().bindProcessToNetwork(null); boundNet = null } catch (t: Throwable) { }
         handler.removeCallbacksAndMessages(null)
         try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
         closeTun()
@@ -1243,7 +1263,7 @@ private fun effectiveProtocol(): String {
         handler.removeCallbacksAndMessages(null)
         try { netCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
         try { cellCallback?.let { cm().unregisterNetworkCallback(it) } } catch (t: Throwable) { }
-        try { cm().bindProcessToNetwork(null) } catch (t: Throwable) { }
+        try { cm().bindProcessToNetwork(null); boundNet = null } catch (t: Throwable) { }
         try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
         closeTun()
         super.onDestroy()

@@ -140,8 +140,6 @@ object AiDns {
         Provider("bezshansov", "Bezshansov", "api.bezshansov.ru", "https://api.bezshansov.ru:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("webshift", "WebShift", "d.webshiftvpn.ru", "https://d.webshiftvpn.ru/dns-query", emptyList(),
             "новый, проверен 16.10"),
-        Provider("nulls", "Null's Proxy (игры)", "dns.nullsproxy.com", "https://dns.nullsproxy.com/dns-query", emptyList(),
-            "только игры Supercell: подменяет адрес на свой TCP-релей", only = setOf("supercell")),
         Provider("gh_packs", "Мои hosts-пакеты", "", "", emptyList(), "встроенный Supercell + свои импортированные hosts", static = true),
         Provider("gh_eu", "GeoHide EU (список адресов)", "eu.geohide.ru", "", emptyList(), "готовый список, без DNS-запросов", static = true),
         Provider("gh_us", "GeoHide US (список адресов)", "us.geohide.ru", "", emptyList(), "готовый список, без DNS-запросов", static = true),
