@@ -279,6 +279,12 @@ func currentRotate() bool {
 // SetBlockQuic: блокировать QUIC (UDP/443) приложений. Применяется сразу, перезапуск не нужен.
 func SetBlockQuic(on bool) { hydra.SetBlockQUIC(on) }
 
+// SetPoolTargets — цель рабочих стратегий в основном режиме (1..60). Патч 52.
+func SetPoolTargets(total int) { hydra.SetPoolTargets(total) }
+
+// SetPoolPollMin — интервал фонового опроса стратегий в минутах (0 = по умолчанию ядра).
+func SetPoolPollMin(min int) { hydra.SetPoolPollMin(min) }
+
 // AppTrafficStats: "udpOut,udpIn,synOut,synAckIn" — счётчики трафика приложений на порт 443 (нарастающие).
 func AppTrafficStats() string {
 	a, b, c, d := hydra.AppStats()
