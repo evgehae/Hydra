@@ -241,25 +241,36 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 	if n <= 0 {
 		return nil
 	}
-	sigs := []string{"stun", "quic", "qv", "dns", "sip", "h3", ""}
-	ports := []string{"2408", "500", "4500", "1701", "1180", "1387", "3476", "1018", "8443", "4443"}
-	hosts := make([]string, 0, 32)
+	// Патч 52: на cell почти всегда живёт h3+:2408; меньше мёртвых stun/quic/500.
+	cell := strings.HasPrefix(nk, "cell:")
+	var sigs, ports []string
+	if cell {
+		sigs = []string{"h3", "h3", "h3", "h3", "dns", "quic", "stun", ""}
+		ports = []string{"2408", "2408", "2408", "2408", "500", "4500", "1701", "8443"}
+	} else {
+		sigs = []string{"h3", "stun", "quic", "qv", "dns", "sip", "h3", ""}
+		ports = []string{"2408", "500", "4500", "1701", "1180", "1387", "3476", "1018", "8443", "4443", "2408"}
+	}
+	hosts := make([]string, 0, 40)
 	for _, sub := range wgSubnets {
-		for _, host := range []int{1, 3, 4, 6, 7} {
+		for _, host := range []int{1, 2, 3, 4, 6, 7, 10} {
 			hosts = append(hosts, fmt.Sprintf("%s.%d", sub, host))
 		}
 	}
-	// перемешать
 	rnd.Shuffle(len(hosts), func(i, j int) { hosts[i], hosts[j] = hosts[j], hosts[i] })
-	rnd.Shuffle(len(sigs), func(i, j int) { sigs[i], sigs[j] = sigs[j], sigs[i] })
 	var out []Strategy
-	for i := 0; i < n && i < len(hosts); i++ {
+	for i := 0; i < n && i < len(hosts)*2; i++ {
 		h := hosts[i%len(hosts)]
 		port := ports[rnd.Intn(len(ports))]
 		sig := sigs[rnd.Intn(len(sigs))]
-		jc := 2 + rnd.Intn(6)      // 2..7
-		jmin := 30 + rnd.Intn(30)  // 30..59
+		jc := 2 + rnd.Intn(6)
+		jmin := 30 + rnd.Intn(30)
 		jmax := jmin + 20 + rnd.Intn(80)
+		if cell && sig == "h3" {
+			jc = 2 + rnd.Intn(3)
+			jmin = 40 + rnd.Intn(20)
+			jmax = jmin + 20 + rnd.Intn(40)
+		}
 		ep := net.JoinHostPort(h, port)
 		sigTag := sig
 		if sigTag == "" {

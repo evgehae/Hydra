@@ -13,13 +13,61 @@ import (
 var poolTargets = map[string]int{"h3": 6, "h2": 2, "wg": 2}
 var poolFams = []string{"h3", "h2", "wg"}
 
-const (
-	testRetry     = 30 * time.Minute // одну стратегию не проверять чаще
-	staleAfter    = 2 * time.Hour    // рабочая стратегия без успехов дольше этого — пора перепроверить
-	testFast      = 90 * time.Second // период проверок, пока в пуле нехватка
-	testSlow      = 20 * time.Minute // период проверок, когда пул в норме
+// Патч 52: интервалы фона можно ускорить из приложения (strategyPollMin).
+var (
+	testRetry     = 30 * time.Minute
+	staleAfter    = 2 * time.Hour
+	testFast      = 90 * time.Second
+	testSlow      = 20 * time.Minute
 	quarantineFor = 12 * time.Hour
 )
+
+// SetPoolTargets задаёт цель «рабочих» стратегий по семействам (из Kotlin).
+// total 1..60 распределяется: ~60% wg, ~30% h3, ~10% h2 (минимум 1/1/0).
+func SetPoolTargets(total int) {
+	if total < 1 {
+		total = 1
+	}
+	if total > 60 {
+		total = 60
+	}
+	wg := total * 6 / 10
+	h3 := total * 3 / 10
+	h2 := total - wg - h3
+	if wg < 1 {
+		wg = 1
+	}
+	if h3 < 1 {
+		h3 = 1
+	}
+	if h2 < 0 {
+		h2 = 0
+	}
+	poolTargets = map[string]int{"h3": h3, "h2": h2, "wg": wg}
+}
+
+// SetPoolPollMin задаёт интервал фоновых перепроверок (минуты). 0 — по умолчанию ядра.
+func SetPoolPollMin(min int) {
+	if min <= 0 {
+		testFast = 90 * time.Second
+		testSlow = 20 * time.Minute
+		testRetry = 30 * time.Minute
+		return
+	}
+	if min > 30 {
+		min = 30
+	}
+	d := time.Duration(min) * time.Minute
+	testFast = d
+	if testFast < 30*time.Second {
+		testFast = 30 * time.Second
+	}
+	testSlow = d * 2
+	testRetry = d
+	if testRetry < time.Minute {
+		testRetry = time.Minute
+	}
+}
 
 func poolFamily(s Strategy) string {
 	switch {
