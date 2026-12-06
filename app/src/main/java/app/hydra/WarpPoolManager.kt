@@ -104,6 +104,13 @@ class WarpPoolManager(
 
     val pool: List<Entry> get() = entries
     val active: Entry? get() = entries.firstOrNull { it.active }
+
+    /** Патч 51: ручной режим — пул сам ничего не создаёт, не удаляет, не опрашивает и не переключает. */
+    fun isManual(): Boolean = Ext.bool(ctx, "pool_manual")
+
+    /** Активный сверху, дальше по качеству: рабочие YouTube, отклик, доля успехов. */
+    fun sorted(list: List<Entry> = entries): List<Entry> =
+        list.sortedWith(compareByDescending<Entry> { it.active }.thenByDescending { it.score() })
     val isProbing: Boolean get() = probing
 
     fun activeSummary(): String {
@@ -290,7 +297,7 @@ class WarpPoolManager(
         if (firstOk) entries.firstOrNull { it.id == targetId }?.let { noteType(it.type, true) }
         save()
         prefs.specialWarpLastStatus = if (okYt) "ok" else "fail"
-        if (probeTargetId == null && confirmedFail && !okYt) {
+        if (probeTargetId == null && confirmedFail && !okYt && !isManual()) {
             return failoverFrom(targetId, removeFailed = true)
         }
         return false
@@ -333,6 +340,7 @@ class WarpPoolManager(
     @Synchronized
     fun onConnectFailure(): Boolean {
         load()
+        if (isManual()) return false
         val a = active ?: return false
         entries = entries.map { if (it.id == a.id) it.copy(fails = it.fails + 1, okYt = false, note = "не подключается") else it }
         noteType(a.type, false)
@@ -420,6 +428,72 @@ class WarpPoolManager(
         onProgress("Полный опрос завершён")
     }
 
+    // ---------------------------------------------------------------- фоновый опрос запасных (патч 51)
+
+    /**
+     * Опросить запасные слоты В ФОНЕ, не останавливая основной туннель: ядро поднимает отдельный пробный движок на
+     * виртуальном TUN, проходит стратегии слота и проверяет Telegram и YouTube. Самый давно проверенный слот — первым.
+     * Результат пишется в слот; красные слоты потом чистятся обычным правилом (2 красных подряд → удалить и заменить новым).
+     * @param maxN сколько слотов опросить за проход (по умолчанию 2: бережём батарею и трафик).
+     */
+    suspend fun probeReserves(maxN: Int = 2, onProgress: (String) -> Unit = {}) {
+        if (!prefs.specialWarpMode || !prefs.wantConnected || probing) return
+        load()
+        val minAge = ((prefs.specialWarpCheckMin.coerceIn(0, 30).let { if (it <= 0) 3 else it }) * 60_000L * 8) / 10
+        val now0 = System.currentTimeMillis()
+        val cands = entries.filter { !it.active && it.id != primaryId && now0 - it.lastCheck >= minAge }
+            .sortedBy { it.lastCheck }
+        var n = 0
+        for (c in cands) {
+            if (n >= maxN || !prefs.specialWarpMode || !prefs.wantConnected) break
+            n++
+            onProgress("Фоновый опрос ${c.name}…")
+            val spec = c.customSpec.ifBlank { specFor(c.type) }
+            val raw = withContext(Dispatchers.IO) {
+                try { mobile.Mobile.probeSlot(dir, c.id, spec, 40L) } catch (t: Throwable) { "?|0|0|0|||${t.message}" }
+            }
+            applyProbeResult(c.id, raw)
+            delay(1_500)
+        }
+        if (n > 0) onProgress("Опрошено запасных: $n")
+    }
+
+    /** Разбор ответа ядра: "R|yt|tg|rtt|colo|strategy|msg" (R: 1 — подключился, 0 — нет, ? — не считать). */
+    @Synchronized
+    private fun applyProbeResult(id: String, raw: String) {
+        val p = raw.split("|", limit = 7)
+        if (p.size < 7 || p[0] == "?") return
+        val up = p[0] == "1"
+        val yt = up && p[1] == "1"
+        val tg = up && p[2] == "1"
+        val rtt = p.getOrNull(3)?.toIntOrNull() ?: 0
+        val colo = p.getOrNull(4).orEmpty()
+        val msg = p.getOrNull(6).orEmpty()
+        val now = System.currentTimeMillis()
+        load()
+        entries = entries.map { e ->
+            if (e.id != id) e
+            else e.copy(
+                okTg = tg,
+                okYt = yt,
+                rttMs = if (up && rtt > 0) rtt else e.rttMs,
+                colo = if (colo.isNotBlank()) colo else e.colo,
+                successes = if (yt) e.successes + 1 else e.successes,
+                fails = if (!yt) e.fails + 1 else e.fails,
+                lastOk = if (yt) now else e.lastOk,
+                lastCheck = now,
+                redStreak = if (yt) 0 else e.redStreak + 1,
+                note = when {
+                    yt -> "опрос: YouTube ✔"
+                    up -> "опрос: YouTube ✘ (TG ${if (tg) "✔" else "✘"})"
+                    else -> "опрос: не поднялся — $msg"
+                },
+            )
+        }
+        entries.firstOrNull { it.id == id }?.let { if (yt && it.successes == 1) noteType(it.type, true) else if (!yt) noteType(it.type, false) }
+        save()
+    }
+
     // ---------------------------------------------------------------- поддержание пула
 
     private fun scheduleReplenish() {
@@ -453,11 +527,14 @@ class WarpPoolManager(
                 onProgress("Убрано старых слотов без аккаунта: ${legacy.size}")
             }
 
+            val manual = isManual()
+
             // 2) безнадёжные резервы
             val before = entries
             // Красные слоты чистим только когда сеть заведомо жива (активный слот сейчас зелёный): иначе обрыв сети удалил бы хорошие
             val netOk = active?.okYt == true
             entries = entries.filter { e ->
+                if (manual) return@filter true // ручной режим: ничего не удаляем
                 if (e.locked || e.id == primaryId || e.active) return@filter true
                 if (e.fails >= 3 && e.successes == 0) return@filter false
                 if (e.fails >= 5 && now - e.lastOk > 20 * 60_000L) return@filter false
@@ -482,7 +559,7 @@ class WarpPoolManager(
             val target = prefs.specialWarpPoolSize
             var created = 0
             var failures = 0
-            while (entries.size < target && created < 3 && failures < 2 && prefs.specialWarpMode) {
+            while (!manual && entries.size < target && created < 3 && failures < 2 && prefs.specialWarpMode) {
                 val e = createOne(preferredType(), onProgress)
                 if (e == null) {
                     failures++
@@ -495,6 +572,9 @@ class WarpPoolManager(
             if (entries.none { it.active } && entries.isNotEmpty()) {
                 setActive(entries.maxByOrNull { it.score() }!!.id, asPrimary = true)
             }
+
+            // 3б) патч 51: фоновый опрос запасных слотов отдельным движком (основной туннель не трогаем)
+            if (!manual) probeReserves(2, onProgress)
 
             // 4) ядро должно работать на активном слоте
             val act = active
@@ -648,7 +728,7 @@ class WarpPoolManager(
     @Synchronized
     fun switchNext(): String {
         load()
-        val list = entries
+        val list = sorted()
         if (list.size < 2) return "В пуле нет другого конфига"
         val cur = list.indexOfFirst { it.active }
         val next = list[(cur + 1).coerceAtLeast(0) % list.size]

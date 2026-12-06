@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +54,8 @@ fun SpecialWarpScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var manual by remember { mutableStateOf(Ext.bool(ctx, "pool_manual")) }
     var enabled by remember { mutableStateOf(prefs.specialWarpMode) }
     var poolSize by remember { mutableStateOf(prefs.specialWarpPoolSize) }
     var checkMin by remember { mutableStateOf(prefs.specialWarpCheckMin) }
@@ -82,9 +85,9 @@ fun SpecialWarpScreen(
 
     SubPage("Особые подключения", onBack) {
         Text(
-            "Проверка YouTube (сайт + медиа googlevideo/ytimg) через туннель. " +
-                "1 fail YT → слот убирается, берётся следующий. Резервы сами не опрашиваются (без мигания). " +
-                "«Проверить все» — только вручную.",
+            "Первый рабочий слот держит туннель; проверка YouTube (сайт + медиа) и Telegram идёт через него. " +
+                "Запасные слоты опрашиваются в фоне отдельным движком — основной интернет не мигает. " +
+                "Два красных опроса подряд → слот удаляется, на его место создаётся новый.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -136,6 +139,15 @@ fun SpecialWarpScreen(
         ) {
             strict = it
             prefs.specialWarpStrictGate = it
+        }
+
+        SettingSwitchRow(
+            "Ручной режим",
+            "Пул ничего не создаёт, не удаляет, не опрашивает и не переключает сам. Всё делаешь кнопками. Выключено — полностью автоматический режим.",
+            manual,
+        ) {
+            manual = it
+            Ext.setBool(ctx, "pool_manual", it)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -205,6 +217,23 @@ fun SpecialWarpScreen(
             onClick = {
                 busy = true
                 scope.launch {
+                    status = "Опрашиваю запасные в фоне…"
+                    pool.probeReserves(99) {
+                        status = it
+                        refresh()
+                    }
+                    busy = false
+                    refresh()
+                }
+            },
+            enabled = enabled && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Опросить запасные сейчас (без мигания)") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                busy = true
+                scope.launch {
                     status = "Полный опрос всех конфигов…"
                     pool.probeAll {
                         status = it
@@ -216,9 +245,9 @@ fun SpecialWarpScreen(
             },
             enabled = enabled && !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Проверить все конфиги") }
+        ) { Text("Проверить все (с переключением)") }
         Text(
-            "Ручной полный опрос: по очереди ~20 с на слот. Интернет может мигать. В авто режиме не используется.",
+            "Старый способ: по очереди ~20 с на слот, интернет мигает. В авто режиме не нужен.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -240,7 +269,7 @@ fun SpecialWarpScreen(
             )
         }
 
-        entries.forEach { e ->
+        pool.sorted(entries).forEach { e ->
             val dot = when (e.statusColor()) {
                 "green" -> Color(0xFF4CAF50)
                 "red" -> Color(0xFFF44336)
@@ -293,7 +322,8 @@ fun SpecialWarpScreen(
                     )
                     Text(
                         "TG ${if (e.okTg) "✔" else "✘"}  YT ${if (e.okYt) "✔" else "✘"}  " +
-                            "успехов ${e.successes} / сбоев ${e.fails}",
+                            "успехов ${e.successes} / сбоев ${e.fails}" +
+                            (if (e.lastCheck > 0) " · проверен ${((System.currentTimeMillis() - e.lastCheck) / 60_000L).coerceAtLeast(0)} мин назад" else " · ещё не проверен"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
