@@ -15,6 +15,9 @@ func StartTunnel(dir string, tunFd int) string {
 
 func StopTunnel() {}
 
+// ProbeSlot без движка недоступен.
+func ProbeSlot(dir, id, spec string, timeoutSec int) string { return "0|0|0|0|||нет движка (сборка без тега usque)" }
+
 func EngineStatus() string { return "off||||" }
 
 
