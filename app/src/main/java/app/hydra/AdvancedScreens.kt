@@ -19,7 +19,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -141,6 +143,8 @@ fun AdvancedScreen(
     var ytGate by remember { mutableStateOf(prefs.ytGate) }
     var quicForce by remember { mutableStateOf(prefs.quicForce) }
     var rotate by remember { mutableStateOf(prefs.rotate) }
+    var stratPool by remember { mutableStateOf(prefs.strategyPoolSize) }
+    var stratPoll by remember { mutableStateOf(prefs.strategyPollMin) }
     var channel by remember { mutableStateOf(prefs.channel) }
     var lang by remember { mutableStateOf(prefs.lang) }
     var updateRepo by remember { mutableStateOf(prefs.updateRepo.ifEmpty { UpdateChecker.DEFAULT_REPO }) }
@@ -242,6 +246,34 @@ fun AdvancedScreen(
             prefs.rotate = it
             vpn.restartIfActive()
         }
+        Text("Пул стратегий (основной режим): $stratPool", fontWeight = FontWeight.Medium)
+        Text(
+            "Сколько рабочих путей держать в запасе (1–60). Ядро само проверяет, выкидывает мёртвые и придумывает новые.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = stratPool.toFloat(),
+            onValueChange = {
+                stratPool = it.toInt().coerceIn(1, 60)
+                prefs.strategyPoolSize = stratPool
+            },
+            valueRange = 1f..60f,
+            steps = 58,
+        )
+        Text(
+            "Опрос запаса: " + if (stratPoll == 0) "по умолчанию ядра" else "каждые $stratPoll мин",
+            fontWeight = FontWeight.Medium,
+        )
+        Slider(
+            value = stratPoll.toFloat(),
+            onValueChange = {
+                stratPoll = it.toInt().coerceIn(0, 30)
+                prefs.strategyPollMin = stratPoll
+            },
+            valueRange = 0f..30f,
+            steps = 29,
+        )
         SettingSwitchRow("Проверять YouTube после подключения",
             "Для Android ТВ, где Telegram нет: если YouTube не доходит, Гидра сама выберет другой путь. На ТВ включено по умолчанию, проверка Telegram — выключена.", ytGate) {
             ytGate = it

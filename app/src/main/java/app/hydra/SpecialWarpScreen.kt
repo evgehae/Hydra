@@ -68,6 +68,7 @@ fun SpecialWarpScreen(
     var editName by remember { mutableStateOf("") }
     var editType by remember { mutableStateOf("") }
     var editSpec by remember { mutableStateOf("") }
+    var editEndpoint by remember { mutableStateOf("") }
     var editError by remember { mutableStateOf("") }
 
     fun refresh() {
@@ -301,16 +302,28 @@ fun SpecialWarpScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            if (e.locked) "🔒" else "🔓",
-                            modifier = Modifier
-                                .clickable { pool.setLocked(e.id, !e.locked); refresh() }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            fontSize = 18.sp,
-                        )
                         if (e.active) {
                             Text("активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
                         }
+                    }
+                    // Ползунок вместо замка: слот не удаляется автоочисткой
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Не удалять",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = e.locked,
+                            onCheckedChange = { on ->
+                                pool.setLocked(e.id, on)
+                                refresh()
+                            },
+                        )
                     }
                     Text(
                         WarpPoolManager.typeLabel(e.type) +
@@ -345,6 +358,7 @@ fun SpecialWarpScreen(
                             editName = e.name
                             editType = e.type
                             editSpec = e.customSpec
+                            editEndpoint = e.endpoint
                             editError = ""
                         }) { Text("Изменить") }
                     }
@@ -403,7 +417,7 @@ fun SpecialWarpScreen(
             },
             dismissButton = {
                 if (det.locked) {
-                    Text("🔒 под замком: сними замок, чтобы удалить", style = MaterialTheme.typography.bodySmall)
+                    Text("Включено «Не удалять» — сними ползунок, чтобы удалить", style = MaterialTheme.typography.bodySmall)
                 } else if (!det.active) {
                     TextButton(
                         onClick = {
@@ -438,19 +452,31 @@ fun SpecialWarpScreen(
                         editType = types[(i + 1).coerceAtLeast(0) % types.size]
                     }) { Text("Тип: ${WarpPoolManager.typeLabel(editType)}  ▸") }
                     Text(
-                        "Аккаунт у слота свой и от типа не меняется; тип задаёт, какие стратегии он использует. Вид (WireGuard / MASQUE) сменить нельзя.",
+                        "Тип задаёт набор рабочих путей. Сам конфиг (ключи, endpoint) создаёт ядро — его текст смотри в «Подробно».",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = editSpec,
                         onValueChange = { editSpec = it },
-                        label = { Text("Маска стратегий (необязательно)") },
-                        placeholder = { Text("wg:j4,h3") },
+                        label = { Text("Доп. фильтр путей (обычно не нужно)") },
+                        placeholder = { Text("wg:h3") },
                         singleLine = true,
                     )
                     Text(
-                        "Примеры: wg:j4,h3 · wg:q3,q3r · wg:* · h3:* · h2:*. Пусто — по типу.",
+                        "На МТС лучше wg:h3. Пусто — по типу слота. Примеры: wg:h3 · wg:h3,j4 · h3:*",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = editEndpoint,
+                        onValueChange = { editEndpoint = it },
+                        label = { Text("Endpoint (host:port)") },
+                        placeholder = { Text("162.159.192.6:2408") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "Край Cloudflare. На МТС чаще :2408. Пусто — из сгенерированного конфига.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (editError.isNotEmpty()) {
@@ -464,10 +490,15 @@ fun SpecialWarpScreen(
                     if (err.isNotEmpty()) {
                         editError = err
                     } else {
-                        val wasActive = ed.active
-                        editId = null
-                        refresh()
-                        if (wasActive) vpn.resetTunnel("full", "изменён слот ${ed.name}")
+                        val err2 = pool.setEndpoint(ed.id, editEndpoint)
+                        if (err2.isNotEmpty()) {
+                            editError = err2
+                        } else {
+                            val wasActive = ed.active
+                            editId = null
+                            refresh()
+                            if (wasActive) vpn.resetTunnel("full", "изменён слот ${ed.name}")
+                        }
                     }
                 }) { Text("Сохранить") }
             },

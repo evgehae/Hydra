@@ -166,6 +166,22 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("rotate", true)
         set(v) { sp.edit().putBoolean("rotate", v).apply() }
 
+    /**
+     * Патч 52: целевой размер пула рабочих стратегий в основном режиме (1..60).
+     * Ядро распределяет по семействам wg/h3/h2 и само добирает/чистит.
+     */
+    var strategyPoolSize: Int
+        get() = sp.getInt("strat_pool", 10).coerceIn(1, 60)
+        set(v) { sp.edit().putInt("strat_pool", v.coerceIn(1, 60)).apply() }
+
+    /**
+     * Патч 52: интервал фонового опроса стратегий (минуты). 0 = поведение ядра по умолчанию.
+     * При сбое YT/TG ядро и так переключается; этот интервал — профилактическая перепроверка запаса.
+     */
+    var strategyPollMin: Int
+        get() = sp.getInt("strat_poll_min", 3).coerceIn(0, 30)
+        set(v) { sp.edit().putInt("strat_poll_min", v.coerceIn(0, 30)).apply() }
+
     /** Проверка YouTube (media-check: TLS-данные до googlevideo/ytimg) после подключения и в самолечении. Патч 39: включена по умолчанию везде. */
     var ytGate: Boolean
         get() = sp.getBoolean("yt_gate", true)
@@ -267,8 +283,8 @@ class Prefs(ctx: Context) {
      * amnezia | amnezia_quic | masque_h3 | masque_h2 | wireguard
      */
     var specialWarpTypes: String
-        get() = sp.getString("special_warp_types", "amnezia,amnezia_quic,amnezia_stun,masque_h3,wireguard")
-            ?: "amnezia,amnezia_quic,amnezia_stun,masque_h3,wireguard"
+        get() = sp.getString("special_warp_types", "amnezia,amnezia_quic,masque_h3,wireguard")
+            ?: "amnezia,amnezia_quic,masque_h3,wireguard"
         set(v) { sp.edit().putString("special_warp_types", v).apply() }
 
     /**
@@ -290,6 +306,11 @@ class Prefs(ctx: Context) {
     var specialWarpCheckMin: Int
         get() = sp.getInt("special_warp_check_min", 3).coerceIn(0, 30)
         set(v) { sp.edit().putInt("special_warp_check_min", v.coerceIn(0, 30)).apply() }
+
+    /** Патч 52: endpoint (host:port) активного слота особого режима; пусто — без принудительного endpoint. */
+    var specialWarpEndpoint: String
+        get() = sp.getString("special_warp_ep", "") ?: ""
+        set(v) { sp.edit().putString("special_warp_ep", v).apply() }
 
     /** Патч 40: принудительно блокировать QUIC (UDP/443) приложений — YouTube уходит на TCP. */
     var quicForce: Boolean

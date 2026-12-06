@@ -111,6 +111,11 @@ class WarpPoolManager(
     /** Активный сверху, дальше по качеству: рабочие YouTube, отклик, доля успехов. */
     fun sorted(list: List<Entry> = entries): List<Entry> =
         list.sortedWith(compareByDescending<Entry> { it.active }.thenByDescending { it.score() })
+
+    /** Стабильный порядок для ручной смены конфига: по дате создания. Без прыжков 2↔6. */
+    fun stableOrder(list: List<Entry> = entries): List<Entry> =
+        list.sortedWith(compareBy<Entry> { it.createdAt }.thenBy { it.name })
+
     val isProbing: Boolean get() = probing
 
     fun activeSummary(): String {
@@ -436,13 +441,19 @@ class WarpPoolManager(
      * Результат пишется в слот; красные слоты потом чистятся обычным правилом (2 красных подряд → удалить и заменить новым).
      * @param maxN сколько слотов опросить за проход (по умолчанию 2: бережём батарею и трафик).
      */
-    suspend fun probeReserves(maxN: Int = 2, onProgress: (String) -> Unit = {}) {
+    suspend fun probeReserves(maxN: Int = 4, onProgress: (String) -> Unit = {}) {
         if (!prefs.specialWarpMode || !prefs.wantConnected || probing) return
         load()
         val minAge = ((prefs.specialWarpCheckMin.coerceIn(0, 30).let { if (it <= 0) 3 else it }) * 60_000L * 8) / 10
         val now0 = System.currentTimeMillis()
-        val cands = entries.filter { !it.active && it.id != primaryId && now0 - it.lastCheck >= minAge }
-            .sortedBy { it.lastCheck }
+        // Сначала никогда не проверенные и красные, потом остальные по давности
+        val cands = entries
+            .filter { !it.active && it.id != primaryId && (it.lastCheck == 0L || now0 - it.lastCheck >= minAge) }
+            .sortedWith(
+                compareBy<Entry> { if (it.lastCheck == 0L) 0 else 1 }          // не проверенные первыми
+                    .thenBy { if (!it.okYt && it.fails > 0) 0 else 1 }         // красные следом
+                    .thenBy { it.lastCheck }
+            )
         var n = 0
         for (c in cands) {
             if (n >= maxN || !prefs.specialWarpMode || !prefs.wantConnected) break
@@ -529,18 +540,25 @@ class WarpPoolManager(
 
             val manual = isManual()
 
-            // 2) безнадёжные резервы
+            // 2) безнадёжные резервы — агрессивнее: красные не должны висеть вечно
             val before = entries
-            // Красные слоты чистим только когда сеть заведомо жива (активный слот сейчас зелёный): иначе обрыв сети удалил бы хорошие
-            val netOk = active?.okYt == true
+            // Чистим, когда есть хотя бы один живой слот (сеть не мертва целиком)
+            val netOk = entries.any { it.okYt && it.successes > 0 }
             entries = entries.filter { e ->
                 if (manual) return@filter true // ручной режим: ничего не удаляем
-                if (e.locked || e.id == primaryId || e.active) return@filter true
-                if (e.fails >= 3 && e.successes == 0) return@filter false
-                if (e.fails >= 5 && now - e.lastOk > 20 * 60_000L) return@filter false
-                // Патч 50: красный слот, который не оживает, удаляется и заменяется новым
-                if (netOk && !e.okYt && e.lastCheck > 0 &&
-                    (e.redStreak >= 2 || (e.fails >= 1 && now - e.lastOk > 30 * 60_000L))) return@filter false
+                if (e.locked) return@filter true
+                // Активный/primary тоже можно снять, если он красный давно и есть замена
+                val isProtected = (e.id == primaryId || e.active) && !netOk
+                if (isProtected) return@filter true
+                // Никогда не работал и уже 2+ провала
+                if (e.fails >= 2 && e.successes == 0 && e.lastCheck > 0) return@filter false
+                // Много провалов и давно не было успеха
+                if (e.fails >= 3 && (e.lastOk == 0L || now - e.lastOk > 10 * 60_000L)) return@filter false
+                // Два красных опроса подряд
+                if (e.redStreak >= 2 && !e.okYt) return@filter false
+                // Красный статус дольше 12 минут при живой сети
+                if (netOk && !e.okYt && e.lastCheck > 0 && now - e.lastCheck > 12 * 60_000L &&
+                    (e.fails >= 1 || e.redStreak >= 1)) return@filter false
                 true
             }
             val removed = before.filter { b -> entries.none { it.id == b.id } }
@@ -574,7 +592,7 @@ class WarpPoolManager(
             }
 
             // 3б) патч 51: фоновый опрос запасных слотов отдельным движком (основной туннель не трогаем)
-            if (!manual) probeReserves(2, onProgress)
+            if (!manual) probeReserves(4, onProgress)
 
             // 4) ядро должно работать на активном слоте
             val act = active
@@ -670,7 +688,25 @@ class WarpPoolManager(
     fun setActive(id: String, asPrimary: Boolean = true) {
         entries = entries.map { it.copy(active = it.id == id) }
         if (asPrimary) primaryId = id
+        // Патч 52: endpoint активного слота уходит в ядро как preferred edge
+        prefs.specialWarpEndpoint = entries.firstOrNull { it.id == id }?.endpoint.orEmpty()
         save()
+    }
+
+    /** Патч 52: задать endpoint слота (host:port), например 162.159.192.6:2408 */
+    @Synchronized
+    fun setEndpoint(id: String, hostPort: String): String {
+        val v = hostPort.trim()
+        if (v.isNotEmpty() &&
+            !Regex("""^[0-9a-fA-F.:\[\]]+:\d{2,5}$""").matches(v) &&
+            !Regex("""^[a-zA-Z0-9.-]+:\d{2,5}$""").matches(v)
+        ) {
+            return "Формат: host:port, например 162.159.192.6:2408"
+        }
+        entries = entries.map { if (it.id == id) it.copy(endpoint = v) else it }
+        if (entries.any { it.id == id && it.active }) prefs.specialWarpEndpoint = v
+        save()
+        return ""
     }
 
     @Synchronized
@@ -724,16 +760,19 @@ class WarpPoolManager(
         return ""
     }
 
-    /** Патч 50: быстрая смена — следующий по списку слот (по кругу). Возвращает текст для сообщения. */
+    /**
+     * Быстрая смена на главном экране — следующий слот по кругу в стабильном порядке
+     * (по дате создания), а не по score. Иначе прыгает только между 2–3 «зелёными».
+     */
     @Synchronized
     fun switchNext(): String {
         load()
-        val list = sorted()
+        val list = stableOrder()
         if (list.size < 2) return "В пуле нет другого конфига"
-        val cur = list.indexOfFirst { it.active }
-        val next = list[(cur + 1).coerceAtLeast(0) % list.size]
+        val cur = list.indexOfFirst { it.active }.let { if (it < 0) 0 else it }
+        val next = list[(cur + 1) % list.size]
         setActive(next.id, asPrimary = true)
-        return "Переключаю на ${next.name} (${typeLabel(next.type)})"
+        return "Переключаю на ${next.name} (${typeLabel(next.type)}) · ${cur + 1}/${list.size} → ${(cur + 1) % list.size + 1}/${list.size}"
     }
 
     fun typesOfSameKind(type: String): List<String> =
@@ -746,12 +785,16 @@ class WarpPoolManager(
         /** Слот, на котором ядро реально поднято сейчас (ставится в applyActiveToCore при старте туннеля). */
         @Volatile var appliedSlot: String = ""
 
-        /** «Вкус» стратегий для типа слота: семейство и псевдонимы (см. mobile/slot.go: slotMatch). */
+        /**
+         * «Вкус» стратегий для типа слота.
+         * На МТС (и многих операторах) живёт почти только h3-пролог на :2408.
+         * j4/q3/s3 часто дают рукопожатие без данных — поэтому h3 ставим первым.
+         */
         fun specFor(type: String): String = when (type) {
-            "amnezia" -> "wg:j4,h3" // h3-пролог на МТС тоже рабочий; только j4 давало 7 стратегий, из них 4 мёртвые
-            "amnezia_quic" -> "wg:q3,q3r,h3"
-            "amnezia_stun" -> "wg:s3"
-            "wireguard" -> "wg:*"
+            "amnezia" -> "wg:h3,j4"          // h3 первым — на МТС это основной рабочий путь
+            "amnezia_quic" -> "wg:h3,q3,q3r"  // h3 первым, quic как запас
+            "amnezia_stun" -> "wg:h3,s3"      // stun один почти всегда мёртв на МТС
+            "wireguard" -> "wg:h3,*"
             "masque_h3" -> "h3:*"
             "masque_h2" -> "h2:*"
             else -> ""

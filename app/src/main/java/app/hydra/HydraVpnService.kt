@@ -407,12 +407,16 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setServiceGate(prefs.tgGate)
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
+            try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
+            try { mobile.Mobile.setPoolPollMin(prefs.strategyPollMin.toLong()) } catch (_: Throwable) { }
             try { mobile.Mobile.setWGJunk(prefs.wgJc.toLong(), prefs.wgJmin.toLong(), prefs.wgJmax.toLong()) } catch (t: Throwable) { }
             try { mobile.Mobile.setUpTimeoutMs(prefs.handshakeTimeoutMs.toLong()) } catch (t: Throwable) { }
             try { mobile.Mobile.setStabilityMode(prefs.stabilityMode || prefs.tvProfile) } catch (t: Throwable) { }
             try { mobile.Mobile.setTVProfile(prefs.tvProfile) } catch (t: Throwable) { }
             jlog("настройки: протокол=${prefs.protocol}, канал=${prefs.channel}, параллельно=$par, root=${prefs.useRoot}, stability=${prefs.stabilityMode}, tv=${prefs.tvProfile}")
-            mobile.Mobile.setCustomEndpoint(prefs.customEndpoint)
+            val ep = if (prefs.specialWarpMode && prefs.specialWarpEndpoint.isNotBlank())
+                prefs.specialWarpEndpoint else prefs.customEndpoint
+            mobile.Mobile.setCustomEndpoint(ep)
             mobile.Mobile.setDNS(systemDns(this))
             mobile.Mobile.setNetKey(currentNetKey())
         } catch (t: Throwable) {
