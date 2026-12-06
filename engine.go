@@ -56,6 +56,7 @@ type EngineConfig struct {
 	ServiceGate  bool                               // после подключения проверять Telegram и обходить дата-центры, где он недоступен
 	YouTubeGate  bool                               // после подключения проверять YouTube (для ТВ, где Telegram нет)
 	Rotate       bool                               // плановая ротация потоков по FlowTTL (патч 4)
+	NoSlotRelax  bool                               // патч 51: пробный движок не меняет общий уровень «ослабления» слота
 }
 
 func DefaultEngineConfig() EngineConfig {
@@ -801,7 +802,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			// Патч 49: НИКАКОГО «принимаю любой дата-центр» — в запрещённом (DME) у пользователя ничего не работает.
 			// Для слота особого подключения расширяем набор стратегий (его семейства оказалось мало); в основном режиме продолжаем
 			// пополнять стратегии и перебирать, с паузой не больше 3 с.
-			if slotIsLocked() && SlotRelaxUp() {
+			if !e.cfg.NoSlotRelax && slotIsLocked() && SlotRelaxUp() {
 				Logf("🔄 слот: адреса его семейства ведут в запрещённые дата-центры — подключаю остальные стратегии (дата-центр по-прежнему не из запрещённых)")
 				blocked = map[string]time.Time{}
 				continue
