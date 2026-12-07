@@ -1,0 +1,61 @@
+Hydra patch — Gemini + 4PDA hosts + стабильность смены сети
+Дата: 2026-12-07
+
+Что сделано
+===========
+
+1) Gemini через hosts (как у игр Supercell)
+   - Во встроенный packs.hosts добавлены рабочие IP:
+     45.155.204.190 и 37.230.192.51 для всех ключевых доменов Gemini/AI Studio/NotebookLM/Jules и т.д.
+   - Эти же IP добавлены в assets gh_eu/ru/us.hosts.
+   - По умолчанию для Gemini и 4PDA включён режим «через hosts» (как у Supercell).
+   - Расширен список доменов сервиса Gemini (безопасные, без ломки YouTube).
+
+2) 4PDA
+   - 4pda.to и зеркала → 103.27.157.38 (из твоего 4PDA_Mf.txt).
+   - Режим hosts по умолчанию.
+
+3) Автообновление hosts
+   - syncGeoHide теперь тянет:
+     • Internet-Helper/GeoHideDNS (как раньше)
+     • ImMALWARE/dns.malw.link
+   - Из любых источников вытаскивает Gemini/4PDA/игры в packs.hosts.
+   - Раз в сутки при работе обхода ИИ списки обновляются сами.
+   - Кнопка «Обновить hosts из сети» на экране DNS и обход ИИ — по-прежнему работает.
+
+4) Смена Wi-Fi ↔ мобильная
+   - При смене ТИПА сети (wifi:* → cell:* или наоборот) через 2.5 с
+     автоматически пересоздаётся TUN (то же, что «Сменить конфиг»).
+   - Не чаще раза в 15 секунд, чтобы не дёргать зря.
+   - Должно убрать ручное передёргивание YouTube/Telegram.
+
+Как применить
+=============
+1. Замени файлы в своём проекте:
+   - app/src/main/java/app/hydra/AiDns.kt
+   - app/src/main/java/app/hydra/HydraVpnService.kt
+   - app/src/main/assets/gh_eu.hosts
+   - app/src/main/assets/gh_ru.hosts
+   - app/src/main/assets/gh_us.hosts
+2. Собери APK и установи.
+3. В приложении:
+   - DNS и обход ИИ → включи «Обход ИИ»
+   - Gemini — через hosts (должно быть вкл)
+   - 4PDA — включи тумблер сервиса
+   - Нажми «Обновить hosts из сети»
+   - Нажми «Применить» / «Найти лучший»
+4. Xiaomi: Дополнительно → разрешить работу в фоне + автозапуск (из диагноза D26).
+
+Если Gemini всё ещё ✘
+=====================
+- Временно включи «Gemini: расширенный набор доменов Google» (может задеть YouTube).
+- Или импортируй свой список: DNS → свои hosts → вставь ссылку
+  https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/master/hosts/hosts
+- Проверь, что com.google.android.apps.bard в списке приложений split (у тебя уже есть).
+
+Ссылки, которые проверены
+=========================
+✓ https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/master/hosts/hosts  — живой, Gemini есть
+✓ https://raw.githubusercontent.com/ImMALWARE/dns.malw.link/master/hosts — живой, Gemini + игры
+✗ https://raw.githubusercontent.com/ASTRACAT2022/host-DNS/master/bypass — это adblock, не bypass
+✗ https://freedom.mafioznik.xyz/file/hosts — не ответил / пусто
