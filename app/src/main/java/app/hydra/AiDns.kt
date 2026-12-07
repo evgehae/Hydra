@@ -197,6 +197,8 @@ object AiDns {
         val map = LinkedHashMap<String, Provider>()
         for (p in builtin + remote + own) if (p.id !in dead || p.custom) map[p.id] = p
         providers = map.values.toList()
+        geminiExtOn = Ext.bool(ctx, "gemini_ext")
+        customLines = sp(ctx).getString("ov_custom", "") ?: ""
         loadStatics(ctx)
     }
 
@@ -729,11 +731,68 @@ object AiDns {
     }
 
     /** Домены сервиса: свои + все из соответствующих разделов GeoHide. */
+    // ─── Защита от побочного ущерба (патч 53) ──────────────────────────────────────────────────────────────
+    // Отчёты 06–07.12: пока Gemini/ChatGPT/Claude шли через WebShift (один прокси 31.31.207.68 на ВСЕ имена), YouTube
+    // «не грузился», хотя проверки ядра были зелёными; через «Перевал» всё работало. Виноваты общие домены Google
+    // (people-pa, waa-pa, apis.google.com …), которыми пользуется YouTube и аккаунт Google, и реальные адреса Google,
+    // уходившие мимо туннеля. Теперь такие имена в карту не попадают, а общие диапазоны не исключаются из туннеля.
+
+    /** Расширенный набор Google для Gemini (может ломать YouTube/аккаунт Google). По умолчанию выключен. */
+    @Volatile var geminiExtOn: Boolean = false
+
+    private val protectedParts = listOf(
+        "youtube", "ytimg", "googlevideo", "ggpht", "gstatic", "googleusercontent", "gvt1.", "gvt2.",
+        "doubleclick", "googleadservices", "googlesyndication", "google-analytics", "googletagmanager",
+        "play.google.com", "accounts.google.", "www.google.", "clients1.google.", "clients2.google.", "clients3.google.",
+        "clients4.google.", "connectivitycheck", "android.clients.google", "mtalk.google", "fcm.googleapis", "play.googleapis",
+        "firebase", "app-measurement", "telegram.org", "t.me", "whatsapp", "instagram", "facebook", "fbcdn", "discord"
+    )
+    private val geminiShared = setOf(
+        "apis.google.com", "people-pa.clients6.google.com", "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com",
+        "suggestqueries.google.com", "assistant-s3-pa.googleapis.com", "geller-pa.googleapis.com"
+    )
+
+    fun isProtectedDomain(d0: String): Boolean {
+        val d = d0.lowercase().removePrefix("*.")
+        if (d in geminiShared) return !geminiExtOn
+        return protectedParts.any { d.contains(it) }
+    }
+
+    /** Убрать из карты строки «домен=адреса» с защищёнными именами (чистит и старые сохранённые карты). */
+    fun sanitize(text: String): String =
+        text.lines().filter { l ->
+            val d = l.substringBefore('=').trim()
+            d.isEmpty() || !isProtectedDomain(d)
+        }.joinToString("\n")
+
+    private val sharedRanges: List<Pair<Long, Int>> by lazy {
+        fun r(s: String): Pair<Long, Int> {
+            val (ip, p) = s.split('/')
+            val o = ip.split('.').map { it.toLong() }
+            return ((o[0] shl 24) or (o[1] shl 16) or (o[2] shl 8) or o[3]) to p.toInt()
+        }
+        listOf(
+            "142.250.0.0/15", "172.217.0.0/16", "74.125.0.0/16", "108.177.0.0/17", "173.194.0.0/16", "64.233.160.0/19",
+            "209.85.128.0/17", "216.58.192.0/19", "216.239.32.0/19", "192.178.0.0/15", "172.253.0.0/16", "8.8.4.0/24", "8.8.8.0/24",
+            "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "162.159.0.0/16", "188.114.96.0/20", "8.6.112.0/24",
+            "8.47.69.0/24", "1.1.1.0/24", "1.0.0.0/24", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20",
+            "198.41.128.0/17", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "173.245.48.0/20"
+        ).map { r(it) }
+    }
+
+    /** Адрес общего диапазона (Google/Cloudflare): такие адреса НЕ исключаем из туннеля — их делят тысячи других сервисов. */
+    fun isSharedRange(ip: String): Boolean {
+        val o = ip.split('.')
+        if (o.size != 4) return false
+        val v = try { (o[0].toLong() shl 24) or (o[1].toLong() shl 16) or (o[2].toLong() shl 8) or o[3].toLong() } catch (_: Exception) { return false }
+        return sharedRanges.any { (base, p) -> val mask = (-1L shl (32 - p)) and 0xFFFFFFFFL; (v and mask) == (base and mask) }
+    }
+
     fun serviceDomains(svc: Service): List<String> {
         val extra = LinkedHashSet<String>()
         val kw = svcSection[svc.id]
         if (kw != null) for (regSecs in sections.values) for ((name, doms) in regSecs) if (name.contains(kw, true)) extra.addAll(doms)
-        return (svc.domains + extra).distinct()
+        return (svc.domains + extra).distinct().filter { !isProtectedDomain(it) }
     }
 
     private val resPool = java.util.concurrent.Executors.newFixedThreadPool(10)
@@ -1071,7 +1130,7 @@ object AiDns {
                 val all = LinkedHashSet<String>()
                 map.values.forEach { all.addAll(it) }
                 // 4PDA: настоящие адреса Cloudflare должны идти ЧЕРЕЗ туннель (выход вне РФ), а не мимо него
-                if (svc.id != "4pda") { routes.addAll(all); bySvc[svc.id] = all.toList() }
+                if (svc.id != "4pda") { val ex = all.filter { !isSharedRange(it) }; routes.addAll(ex); bySvc[svc.id] = ex }
                 info[svc.id] = p.title
                 sample[svc.id] = main.first()
                 done = true
@@ -1094,9 +1153,10 @@ object AiDns {
         JSONObject(sp(ctx).getString("ov_info", "{}") ?: "{}").optString(svcId)
     } catch (_: Exception) { "" }
 
-    fun overrideText(ctx: Context): String = sp(ctx).getString("ov_text", "") ?: ""
+    fun overrideText(ctx: Context): String = sanitize(sp(ctx).getString("ov_text", "") ?: "")
     fun proxyRoutes(ctx: Context): List<String> =
-        (sp(ctx).getString("ov_routes", "") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        ((sp(ctx).getString("ov_routes", "") ?: "") + "," + (sp(ctx).getString("ov_custom_routes", "") ?: ""))
+            .split(',').map { it.trim() }.filter { it.isNotEmpty() && !isSharedRange(it) }
     fun vpnDnsIps(ctx: Context): List<String> = emptyList()   // совместимость: DNS-серверы больше не подменяются
 
     fun activeProviderId(ctx: Context): String = Prefs(ctx).aiDnsProvider
@@ -1118,8 +1178,13 @@ object AiDns {
             .apply()
     }
 
-    private fun pushToCore(text: String): Int = try { mobile.Mobile.setDnsOverrides(text).toInt() } catch (t: Throwable) { Log.w(TAG, "core: ${t.message}"); -1 }
-    fun clearCoreOverrides() { pushToCore("") }
+    @Volatile private var customLines: String = ""
+
+    private fun pushToCore(text: String): Int = try {
+        val full = (text + "\n" + customLines).trim()
+        mobile.Mobile.setDnsOverrides(full).toInt()
+    } catch (t: Throwable) { Log.w(TAG, "core: ${t.message}"); -1 }
+    fun clearCoreOverrides() { try { mobile.Mobile.setDnsOverrides("") } catch (_: Throwable) {} }
 
     fun autoOn(ctx: Context): Boolean = sp(ctx).getBoolean("auto", true)
     fun setAuto(ctx: Context, v: Boolean) {
@@ -1160,7 +1225,9 @@ object AiDns {
         val wanted = svcIds.flatMap { serviceApps[it] ?: emptyList() } + (if ("chatgpt" in svcIds) listOf("com.deepseek.chat") else emptyList())
         val byPkg = wanted.distinct().filter { pkg -> try { pm.getPackageInfo(pkg, 0); true } catch (e: Exception) { false } }
         val byLabel = AppPreset.findByLabel(ctx, svcIds.flatMap { serviceLabels[it] ?: emptyList() })
-        val installed = (byPkg + byLabel).distinct()
+        val userPkgs = Ext.str(ctx, "custom_apps").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            .filter { pkg -> try { pm.getPackageInfo(pkg, 0); true } catch (_: Exception) { false } }
+        val installed = (byPkg + byLabel + userPkgs).distinct()
         if (installed.isEmpty()) return emptyList()
         val cur = prefs.splitApps
         return if (prefs.splitOnlySelected) {
@@ -1253,19 +1320,73 @@ object AiDns {
                 missing = ov.missing - fromBase.toSet(),
                 info = ov.info + fromBase.associateWith { "база адресов" })
         }
-        if (ov.text.isBlank()) return ApplyOut(null, false, "Ни один сервис сейчас не открывается ни на одном сервере.")
+        // свои домены (эксперимент): строим отдельно, не мешают встроенным сервисам
+        val cust = buildCustom(ctx, probes, pinned)
+        customLines = cust.first.joinToString("\n")
+        sp(ctx).edit().putString("ov_custom", customLines).putString("ov_custom_routes", cust.second.joinToString(",")).apply()
+        if (ov.text.isBlank() && customLines.isBlank()) return ApplyOut(null, false, "Ни один сервис сейчас не открывается ни на одном сервере.")
         val old = proxyRoutes(ctx).toSet()
         saveHostBase(ctx, ov)
         storeOverrides(ctx, ov)
         pushToCore(ov.text)
         try { RootHosts.syncAsync(ctx) } catch (_: Throwable) {}
-        val uncovered = ov.bySvc.any { (_, ips) -> ips.none { it in old } }
+        val uncovered = ov.bySvc.any { (_, ips) -> ips.isNotEmpty() && ips.none { it in old } }
         val now = System.currentTimeMillis()
         // Патч 42: ручной выбор сервера применяем сразу (force) — иначе новые адреса не попадали в маршруты «мимо туннеля» до часа
         val restart = uncovered && (force || now - lastAiRestart > 3600_000L)
         if (restart) lastAiRestart = now
         val miss = if (ov.missing.isEmpty()) "" else " Не открылось: " + services.filter { it.id in ov.missing }.joinToString { it.title } + "."
         return ApplyOut(ov, restart, "Обход: " + services.filter { it.id in ov.info.keys }.joinToString(" · ") { it.title + " → " + ov.info[it.id] } + "." + miss)
+    }
+
+    // ─── Свои домены и приложения (эксперимент, патч 53) ───────────────────────────────────────────────
+
+    /** Домены, введённые пользователем: «youtube.com», «*.googlevideo.com», «t.me» — через запятую, пробел или с новой строки. */
+    fun customDomains(ctx: Context): List<String> = parseDomains(Ext.str(ctx, "custom_domains"))
+
+    fun parseDomains(s: String): List<String> =
+        s.split(Regex("[\\s,;]+"))
+            .map { it.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/').trimEnd('.') }
+            .filter { it.contains('.') }.distinct().take(60)
+
+    /**
+     * Ответы лучшего (или закреплённого) сервера обхода на ВАШИ домены. Android не умеет отдельный DNS для приложения,
+     * поэтому подмена идёт по доменам: приложения из списка «своих» попадают в туннель, а их имена отвечает умный DNS.
+     * Если включено «мимо туннеля» — адреса ответов исключаются из туннеля (общие диапазоны Google/Cloudflare — никогда).
+     */
+    private fun buildCustom(ctx: Context, probes: List<ProviderProbe>, pinned: String): Pair<List<String>, List<String>> {
+        val doms = customDomains(ctx)
+        if (doms.isEmpty()) return emptyList<String>() to emptyList()
+        val alive = probes.filter { it.alive }
+        val pr = alive.firstOrNull { it.providerId == pinned } ?: alive.maxByOrNull { score(it) } ?: return emptyList<String>() to emptyList()
+        val p = provider(pr.providerId)
+        val roots = doms.map { it.removePrefix("*.") }.distinct()
+        val answers = parMap(roots) { d ->
+            listOf(d, "www.$d", "redirector.$d").firstNotNullOfOrNull { n -> resolveFor(p, pr, n).takeIf { it.isNotEmpty() } } ?: emptyList()
+        }
+        val lines = ArrayList<String>()
+        val routes = LinkedHashSet<String>()
+        roots.forEachIndexed { i, d ->
+            val ips = answers[i]?.take(4) ?: emptyList()
+            if (ips.isEmpty()) return@forEachIndexed
+            if (d in doms) lines.add("$d=${ips.joinToString(",")}")
+            if ("*.$d" in doms) lines.add("*.$d=${ips.joinToString(",")}")
+            routes.addAll(ips)
+        }
+        val outside = Ext.bool(ctx, "custom_outside")
+        return lines to (if (outside) routes.filter { !isSharedRange(it) } else emptyList())
+    }
+
+    /** Пересобрать карту из уже сохранённых проверок (после смены своих доменов), без новой проверки серверов. */
+    fun rebuildNow(ctx: Context, onDone: (String) -> Unit) {
+        io.execute {
+            try {
+                reload(ctx)
+                val out = applyProbes(ctx, sortedProbes(loadProbes(ctx)), enabledServices(ctx), Prefs(ctx).aiDnsProvider, force = true)
+                onDone(out.message + if (out.needRestart) " Перезапускаю туннель…" else "")
+                if (out.needRestart && Prefs(ctx).wantConnected) restartTunnel(ctx, "авто: пересборка карты обхода")
+            } catch (t: Throwable) { onDone("Ошибка: ${t.message}") }
+        }
     }
 
     /** Сервис не открылся: убрать текущий сервер для него на 3 часа и сразу перейти на следующий из сохранённой проверки. */
@@ -1655,8 +1776,10 @@ object AiDns {
      */
     fun applyToBuilder(ctx: Context, b: android.net.VpnService.Builder, log: (String) -> Unit): Int {
         if (statics.isEmpty()) loadStatics(ctx)
+        geminiExtOn = Ext.bool(ctx, "gemini_ext")
+        customLines = sp(ctx).getString("ov_custom", "") ?: ""
         val text = overrideText(ctx)
-        if (text.isBlank()) {
+        if (text.isBlank() && customLines.isBlank()) {
             clearCoreOverrides()
             log("Обход ИИ включён, но карта адресов пуста — открой «DNS и обход ИИ» → «Найти лучший»")
             startAuto(ctx)

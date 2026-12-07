@@ -333,6 +333,81 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         NoteText("4PDA открывается через прокси с нероссийским выходом (его подбирает Гидра, как для ИИ). Telegram, YouTube и др. подмены DNS не требуют. " +
             "Приложения ИИ, игр и 4PDA попадают в туннель сами. Браузеры добавь вручную.")
 
+        SectionTitle("Свои приложения и домены (эксперимент)")
+        NoteText("Хочешь проверить, заработает ли Telegram, YouTube или любое приложение через DNS обхода? В Android DNS общий для всех приложений, " +
+            "поэтому подмена идёт по доменам: впиши домены (или нажми заготовку) и выбери приложения — они попадут в туннель. " +
+            "Работает при включённом «Обходе ИИ». Что-то сломалось — «Очистить».")
+        var domainsText by remember { mutableStateOf(Ext.str(ctx, "custom_domains")) }
+        var outside by remember { mutableStateOf(Ext.bool(ctx, "custom_outside")) }
+        var geminiExt by remember { mutableStateOf(Ext.bool(ctx, "gemini_ext")) }
+        var pickApps by remember { mutableStateOf(false) }
+        var appsCount by remember { mutableStateOf(Ext.str(ctx, "custom_apps").split(',').count { it.isNotBlank() }) }
+        OutlinedTextField(
+            value = domainsText,
+            onValueChange = { domainsText = it },
+            label = { Text("Домены: youtube.com, *.googlevideo.com, t.me …") },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        )
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = {
+                domainsText = (domainsText + "\nyoutube.com *.youtube.com youtubei.googleapis.com *.ytimg.com yt3.ggpht.com *.googlevideo.com").trim()
+            }) { Text("+ YouTube") }
+            TextButton(onClick = {
+                domainsText = (domainsText + "\ntelegram.org t.me web.telegram.org api.telegram.org *.telegram.org").trim()
+            }) { Text("+ Telegram") }
+            TextButton(onClick = {
+                domainsText = ""
+                Ext.setStr(ctx, "custom_domains", "")
+                status = "Свои домены очищены, пересобираю карту…"
+                AiDns.rebuildNow(ctx) { msg -> status = msg }
+            }) { Text("Очистить") }
+        }
+        Button(
+            onClick = {
+                Ext.setStr(ctx, "custom_domains", domainsText.trim())
+                status = "Пересобираю карту со своими доменами…"
+                AiDns.rebuildNow(ctx) { msg -> status = msg }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        ) { Text("Применить домены") }
+        SettingSwitchRow(
+            "Адреса своих доменов — мимо туннеля",
+            subtitle = "Выкл: имена отвечает умный DNS, а трафик идёт через WARP. Вкл: адреса ещё и исключаются из туннеля (общие диапазоны Google и Cloudflare — никогда).",
+            checked = outside
+        ) {
+            outside = it
+            Ext.setBool(ctx, "custom_outside", it)
+            AiDns.rebuildNow(ctx) { msg -> status = msg }
+            vpn.restartIfActive()
+        }
+        SettingRow(
+            "Свои приложения: $appsCount",
+            subtitle = "Любые приложения — они пойдут через туннель (как приложения ИИ)",
+            onClick = { pickApps = true }
+        )
+        if (pickApps) AppPickerDialog(
+            initial = Ext.str(ctx, "custom_apps").split(',').filter { it.isNotBlank() }.toSet(),
+            onDismiss = { pickApps = false },
+            onSave = { sel ->
+                Ext.setStr(ctx, "custom_apps", sel.joinToString(","))
+                appsCount = sel.size
+                pickApps = false
+                Thread { try { AiDns.ensureAppsInTunnel(ctx, enabledSvc) } catch (_: Throwable) {} }.start()
+                vpn.restartIfActive()
+            }
+        )
+        SettingSwitchRow(
+            "Gemini: расширенный набор доменов Google",
+            subtitle = "Нужен, только если Gemini в вебе не открывается. Эти имена общие с YouTube и аккаунтом Google и могут их ломать, поэтому по умолчанию выключено.",
+            checked = geminiExt
+        ) {
+            geminiExt = it
+            Ext.setBool(ctx, "gemini_ext", it)
+            AiDns.geminiExtOn = it
+            AiDns.rebuildNow(ctx) { msg -> status = msg }
+        }
+
         SectionTitle("DNS туннеля (когда обход ИИ выключен)")
         NoteText("Обычный DNS внутри WARP. При включённом обходе ИИ его заменяет Smart DNS, поэтому этот пункт не трогай.")
         SettingSwitchRow("Свой DNS", checked = ownDnsOn) {
