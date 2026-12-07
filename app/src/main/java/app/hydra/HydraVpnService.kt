@@ -699,9 +699,14 @@ private fun effectiveProtocol(): String {
         }
     }
 
-    /** Системные уведомления о сетях: смена Wi-Fi ↔ мобильная доходит до ядра сразу. */
+    /** Системные уведомления о сетях: смена Wi-Fi ↔ мобильная доходит до ядра сразу.
+     *  Патч: при смене типа сети (wifi↔cell) после debounce пересоздаём TUN — иначе YouTube/Telegram
+     *  часто «зависают», пока не нажмёшь «Сменить конфиг» вручную. */
+    private var lastNetKeySeen: String = ""
+    private var netSwitchHealAt: Long = 0L
     private fun watchNetwork() {
         if (netCallback != null) return
+        lastNetKeySeen = try { currentNetKey() } catch (_: Throwable) { "" }
         val req = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -709,15 +714,39 @@ private fun effectiveProtocol(): String {
         val cb = object : ConnectivityManager.NetworkCallback() {
             private fun push() {
                 handler.postDelayed({
-                    try { mobile.Mobile.setNetKey(currentNetKey()) } catch (t: Throwable) { }
+                    val key = try { currentNetKey() } catch (_: Throwable) { "" }
+                    try { mobile.Mobile.setNetKey(key) } catch (t: Throwable) { }
                     try {
                         val pq = Prefs(this@HydraVpnService)
-                        mobile.Mobile.setBlockQuic(pq.quicForce || pq.quicBlockActive(currentNetKey()))
+                        mobile.Mobile.setBlockQuic(pq.quicForce || pq.quicBlockActive(key))
                     } catch (t: Throwable) { }
+                    // Тип сети сменился (wifi:* ↔ cell:*) — мягкий heal TUN через 2.5 с
+                    val prev = lastNetKeySeen
+                    val typeChanged = prev.isNotEmpty() && key.isNotEmpty() &&
+                        prev.substringBefore(":") != key.substringBefore(":")
+                    lastNetKeySeen = key
+                    if (typeChanged) {
+                        val now = System.currentTimeMillis()
+                        if (now - netSwitchHealAt > 15_000L) {
+                            netSwitchHealAt = now
+                            jlog("📶 смена типа сети $prev → $key — через 2.5 с пересоздам TUN (стабильность YouTube/Telegram)")
+                            handler.postDelayed({
+                                try {
+                                    performHeal("full", manual = false, reason = "network type switch $prev → $key")
+                                } catch (t: Throwable) {
+                                    jlog("сеть: heal после смены не удался: ${t.message}")
+                                }
+                            }, 2500)
+                        }
+                    }
                 }, 300)
             }
             override fun onAvailable(network: Network) { jlog("📶 сеть появилась: " + describeNet(network)); push() }
             override fun onLost(network: Network) { jlog("📶 сеть пропала"); push() }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                // Быстрая реакция на появление/пропажу транспорта
+                push()
+            }
         }
         netCallback = cb
         try {

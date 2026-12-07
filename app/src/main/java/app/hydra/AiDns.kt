@@ -282,7 +282,11 @@ object AiDns {
             "people-pa.clients6.google.com", "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com", "apis.google.com",
             "suggestqueries.google.com", "assistant-s3-pa.googleapis.com", "proactivebackend-pa.googleapis.com",
             "robinfrontend-pa.googleapis.com", "notebooklm-pa.googleapis.com", "notebook-pa.googleapis.com",
-            "labs.google", "labs.google.com", "flow.google", "jules.google", "deepmind.google"
+            "labs.google", "labs.google.com", "flow.google", "jules.google", "jules.google.com", "deepmind.google", "deepmind.com",
+            "generativeai.google", "aisandbox-pa.googleapis.com", "aitestkitchen.withgoogle.com",
+            "stitch.withgoogle.com", "opal.google", "opal.google.com", "opal.withgoogle.com",
+            "lookerstudio.google.com", "datastudio.google.com", "daily-cloudcode-pa.googleapis.com",
+            "appcatalyst.pa.googleapis.com", "developerprofiles-pa.googleapis.com", "geller-pa.googleapis.com"
         )),
         Service("copilot", "Copilot", "copilot.microsoft.com", listOf("copilot.microsoft.com")),
         Service("perplexity", "Perplexity", "www.perplexity.ai", listOf("www.perplexity.ai", "perplexity.ai"), listOf("perplexity.ai")),
@@ -634,7 +638,8 @@ object AiDns {
         statics = st; sections = sc
     }
 
-    /** Встроенный hosts-пакет: адреса-ретрансляторы Supercell (из списка GeoHide). Работает без DNS-серверов. */
+    /** Встроенный hosts-пакет: Supercell + Gemini (рабочие IP GeoHide/сторонние) + 4PDA.
+     *  Gemini: 45.155.204.190 / 37.230.192.51 — проверенные ретрансляторы; не трогаем youtube/accounts. */
     private const val BUILTIN_PACK = """# Supercell
 62.233.36.83 game.brawlstarsgame.com
 62.233.36.84 game.brawlstarsgame.com
@@ -651,6 +656,87 @@ object AiDns {
 2.27.118.34 game.mocogame.com
 2.27.118.34 security.id.supercell.com
 2.27.118.34 store.supercell.com
+
+# Google Gemini AI
+45.155.204.190 gemini.google
+37.230.192.51 gemini.google
+45.155.204.190 gemini.google.com
+37.230.192.51 gemini.google.com
+45.155.204.190 bard.google.com
+37.230.192.51 bard.google.com
+45.155.204.190 aistudio.google.com
+37.230.192.51 aistudio.google.com
+45.155.204.190 ai.google.dev
+37.230.192.51 ai.google.dev
+45.155.204.190 notebooklm.google.com
+37.230.192.51 notebooklm.google.com
+45.155.204.190 notebooklm.google
+37.230.192.51 notebooklm.google
+45.155.204.190 notebook.google.com
+37.230.192.51 notebook.google.com
+45.155.204.190 makersuite.google.com
+37.230.192.51 makersuite.google.com
+45.155.204.190 generativelanguage.googleapis.com
+37.230.192.51 generativelanguage.googleapis.com
+45.155.204.190 alkalimakersuite-pa.clients6.google.com
+37.230.192.51 alkalimakersuite-pa.clients6.google.com
+45.155.204.190 alkalicore-pa.clients6.google.com
+37.230.192.51 alkalicore-pa.clients6.google.com
+45.155.204.190 geminiweb-pa.clients6.google.com
+37.230.192.51 geminiweb-pa.clients6.google.com
+45.155.204.190 geminiweb-pa.clients.google.com
+37.230.192.51 geminiweb-pa.clients.google.com
+45.155.204.190 webchannel-alkalimakersuite-pa.clients6.google.com
+37.230.192.51 webchannel-alkalimakersuite-pa.clients6.google.com
+45.155.204.190 aisandbox-pa.googleapis.com
+37.230.192.51 aisandbox-pa.googleapis.com
+45.155.204.190 aitestkitchen.withgoogle.com
+37.230.192.51 aitestkitchen.withgoogle.com
+45.155.204.190 generativeai.google
+37.230.192.51 generativeai.google
+45.155.204.190 deepmind.google
+37.230.192.51 deepmind.google
+45.155.204.190 deepmind.com
+37.230.192.51 deepmind.com
+45.155.204.190 labs.google
+37.230.192.51 labs.google
+45.155.204.190 labs.google.com
+37.230.192.51 labs.google.com
+45.155.204.190 jules.google
+37.230.192.51 jules.google
+45.155.204.190 jules.google.com
+37.230.192.51 jules.google.com
+45.155.204.190 stitch.withgoogle.com
+37.230.192.51 stitch.withgoogle.com
+45.155.204.190 opal.google
+37.230.192.51 opal.google
+45.155.204.190 opal.google.com
+37.230.192.51 opal.google.com
+45.155.204.190 opal.withgoogle.com
+37.230.192.51 opal.withgoogle.com
+45.155.204.190 lookerstudio.google.com
+37.230.192.51 lookerstudio.google.com
+45.155.204.190 datastudio.google.com
+37.230.192.51 datastudio.google.com
+45.155.204.190 robinfrontend-pa.googleapis.com
+37.230.192.51 robinfrontend-pa.googleapis.com
+45.155.204.190 proactivebackend-pa.googleapis.com
+37.230.192.51 proactivebackend-pa.googleapis.com
+45.155.204.190 daily-cloudcode-pa.googleapis.com
+37.230.192.51 daily-cloudcode-pa.googleapis.com
+45.155.204.190 appcatalyst.pa.googleapis.com
+37.230.192.51 appcatalyst.pa.googleapis.com
+45.155.204.190 developerprofiles-pa.googleapis.com
+37.230.192.51 developerprofiles-pa.googleapis.com
+
+# 4PDA (геоблок)
+103.27.157.38 4pda.to
+103.27.157.38 www.4pda.to
+103.27.157.38 4pda.ws
+103.27.157.38 4pda.ru
+103.27.157.38 s.4pda.to
+103.27.157.38 cdn.4pda.to
+103.27.157.38 appbk.4pda.to
 """
 
     private fun httpGetText(url: String): String? = try {
@@ -689,7 +775,7 @@ object AiDns {
         return secs.entries.joinToString(" · ") { "${it.key}: ${it.value.size}" }.ifEmpty { "пусто" }
     }
 
-    /** Свежие списки GeoHide с GitHub (Internet-Helper/GeoHideDNS): api.github.com отдаёт и там, где raw закрыт. */
+    /** Свежие списки GeoHide + доп. источники (ImMALWARE). Gemini/4PDA из BUILTIN_PACK всегда в packs. */
     fun syncGeoHide(ctx: Context): String {
         fun get(url: String): String? = try {
             val c = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -707,16 +793,49 @@ object AiDns {
                 if (o.optString("type") == "file") urls.add(o.optString("download_url"))
             }
         } catch (_: Exception) {}
-        if (urls.isEmpty()) urls.add("https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/main/hosts/hosts")
+        if (urls.isEmpty()) {
+            urls.add("https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/main/hosts/hosts")
+            urls.add("https://raw.githubusercontent.com/Internet-Helper/GeoHideDNS/master/hosts/hosts")
+        }
+        // Доп. источник: ImMALWARE (Gemini + игры)
+        urls.add("https://raw.githubusercontent.com/ImMALWARE/dns.malw.link/master/hosts")
         var saved = 0
-        for (u in urls.filter { it.isNotBlank() }.take(8)) {
-            val text = get(u) ?: continue
-            val (region, map, _) = parseHosts(text)
-            if (map.size < 50 || region !in listOf("eu", "us", "ru")) continue
-            try { java.io.File(ctx.filesDir, "gh_$region.hosts").writeText(text); saved++ } catch (_: Exception) {}
+        val geminiKeys = listOf("gemini", "bard", "aistudio", "notebooklm", "makersuite", "generativelanguage",
+            "alkali", "aisandbox", "aitestkitchen", "deepmind", "jules", "stitch", "opal", "lookerstudio", "datastudio")
+        val mergeLines = ArrayList<String>()
+        for (u in urls.filter { it.isNotBlank() }.distinct().take(10)) {
+            val body = get(u) ?: continue
+            val (region, map, _) = parseHosts(body)
+            if (region in listOf("eu", "us", "ru") && map.size >= 50) {
+                try { java.io.File(ctx.filesDir, "gh_$region.hosts").writeText(body); saved++ } catch (_: Exception) {}
+            }
+            // вытаскиваем Gemini/4PDA/игры из любого источника в packs
+            for ((dom, ips) in map) {
+                val d = dom.lowercase()
+                val interesting = d.contains("4pda") || geminiKeys.any { d.contains(it) } ||
+                    d.contains("clashofclans") || d.contains("brawlstars") || d.contains("clashroyale") ||
+                    d.contains("supercell")
+                if (!interesting) continue
+                for (ip in ips.take(4)) {
+                    if (ip == "0.0.0.0" || ip.startsWith("127.")) continue
+                    mergeLines.add("$ip $d")
+                }
+            }
+        }
+        if (mergeLines.isNotEmpty()) {
+            try {
+                val f = java.io.File(ctx.filesDir, "packs.hosts")
+                val prev = if (f.exists()) f.readText() else ""
+                val block = "# auto-merged " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + "\n" +
+                    mergeLines.distinct().joinToString("\n") + "\n"
+                // не раздуваем бесконечно: оставляем хвост + новый блок
+                val kept = if (prev.length > 80_000) prev.takeLast(40_000) else prev
+                f.writeText(kept + "\n" + block)
+                saved++
+            } catch (_: Exception) {}
         }
         if (saved > 0) { sp(ctx).edit().putLong("gh_ts", System.currentTimeMillis()).apply(); loadStatics(ctx) }
-        return if (saved > 0) "списки GeoHide: обновлено регионов $saved" else "списки GeoHide: не удалось скачать (остались прежние)"
+        return if (saved > 0) "hosts: обновлено источников $saved" else "hosts: не удалось скачать (остались прежние + встроенные)"
     }
 
     /** Кнопка «Обновить список»: серверы из репозитория Гидры + свежие адреса GeoHide. */
@@ -1292,7 +1411,7 @@ object AiDns {
     }
 
     /** «Через hosts»: адреса сервиса берутся прямо из hosts-пакетов, без DNS-серверов (для игр Supercell включено по умолчанию). */
-    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell")
+    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell" || svcId == "gemini" || svcId == "4pda")
     fun setHostsMode(ctx: Context, svcId: String, v: Boolean) = Ext.setBool(ctx, "hosts_$svcId", v)
 
     @Volatile private var lastAiRestart = 0L
