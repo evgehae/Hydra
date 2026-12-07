@@ -323,6 +323,11 @@ object AiDns {
             prefs.aiDnsServices = cur.joinToString(",")
             sp(ctx).edit().putBoolean("svc_v14", true).apply()
         }
+        // 4PDA не должен сидеть на hosts по умолчанию — только Smart DNS (Перевал)
+        if (!sp(ctx).getBoolean("hosts_4pda_off_v1", false)) {
+            Ext.setBool(ctx, "hosts_4pda", false)
+            sp(ctx).edit().putBoolean("hosts_4pda_off_v1", true).apply()
+        }
         cur = cur.filter { id -> services.any { it.id == id } }.toSet()
         return cur
     }
@@ -1411,7 +1416,7 @@ object AiDns {
     }
 
     /** «Через hosts»: адреса сервиса берутся прямо из hosts-пакетов, без DNS-серверов (для игр Supercell включено по умолчанию). */
-    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell" || svcId == "gemini" || svcId == "4pda")
+    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell")
     fun setHostsMode(ctx: Context, svcId: String, v: Boolean) = Ext.setBool(ctx, "hosts_$svcId", v)
 
     @Volatile private var lastAiRestart = 0L

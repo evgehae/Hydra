@@ -172,6 +172,15 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
             tick++
         }
         SettingSwitchRow(
+            "4PDA — через hosts",
+            subtitle = "Обычно выкл. 4PDA должен идти через Smart DNS (Перевал), как ИИ. Hosts включай только если DNS не находит прокси.",
+            checked = tick.let { AiDns.hostsMode(ctx, "4pda") }
+        ) { v ->
+            AiDns.setHostsMode(ctx, "4pda", v)
+            if (on) AiDns.refreshAsync(ctx) { m -> status = m; tick++ }
+            tick++
+        }
+        SettingSwitchRow(
             "Живой hosts (root)",
             subtitle = "Карта Гидры монтируется поверх /system/etc/hosts: подмена работает для ВСЕХ приложений и меняется мгновенно, без перезагрузки. " +
                 "Требуется root; сама следит, чтобы монтирование не слетело.",
