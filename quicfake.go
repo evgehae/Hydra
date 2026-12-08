@@ -61,6 +61,7 @@ func clientHelloFor(sni string) ([]byte, error) {
 	defer a.Close()
 	defer b.Close()
 	go func() {
+		defer recoverLog()
 		c := tls.Client(a, &tls.Config{
 			ServerName:         sni,
 			MinVersion:         tls.VersionTLS13,

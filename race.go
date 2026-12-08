@@ -52,6 +52,7 @@ func (e *Engine) startAttempt(ctx context.Context, s Strategy, active bool) *att
 	Logf("▶ стратегия %s", s.ID)
 	Logf("   %s", describeStrategy(s))
 	go func() {
+		defer recoverLog()
 		defer func() {
 			if r := recover(); r != nil { // сбой клиента туннеля не должен ронять приложение
 				Logf("💥 паника в клиенте туннеля %s: %v", s.ID, r)
@@ -151,6 +152,7 @@ func (e *Engine) verify(nk string, a *attempt) (bool, outcome) {
 		}
 	}
 	e.cfg.Mem.Record(nk, s.ID, true, time.Since(a.start))
+	noteAliveIP(hostOnly(s.Params["endpoint"]))
 	e.cfg.Mem.NoteHall(nk, s, colo, rtt, false)
 	e.cfg.Mem.RecordGenes(nk, s, true)
 	a.colo, a.rtt = colo, rtt
@@ -281,6 +283,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 		live++
 		ran++
 		go func() {
+			defer recoverLog()
 			ok, o := e.verify(nk, a)
 			res <- verdict{a, ok, o}
 		}()
@@ -295,7 +298,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 			if ep := v.a.s.Params["endpoint"]; ep != "" {
 				blocked[hostOnly(ep)] = time.Now().Add(10 * time.Minute)
 				blocked[prefix24(hostOnly(ep))] = time.Now().Add(30 * time.Minute)
-				Logf("   адрес %s ведёт в запрещённый %s — остальные стратегии с ним пропускаю на 10 минут", ep, v.o.coloBlocked)
+				Logf("   адрес %s ведёт в запрещённый %s — остальные стратегии с ним пропускаю на 30 минут", ep, v.o.coloBlocked)
 			}
 		}
 		v.a.cancel()
@@ -358,7 +361,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 	p.dev.promote()
 	e.active.Store(p.dev)
 	msg := ""
-	if e.soft {
+	if e.soft.Load() {
 		msg = "режим «всё равно»: другого дата-центра нет"
 		Logf("   ⚠ %s", msg)
 	}
@@ -391,6 +394,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 		all = append(all, a)
 		testing++
 		go func() {
+			defer recoverLog()
 			ok, o := e.verify(nk, a)
 			res <- verdict{a, ok, o}
 		}()

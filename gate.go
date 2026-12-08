@@ -22,7 +22,7 @@ func (e *Engine) coloAllowed(nk, colo string) bool {
 	if !e.policy().Allows(colo) {
 		return false
 	}
-	if e.soft {
+	if e.soft.Load() {
 		return true
 	}
 	return !e.isBadColo(nk, colo)

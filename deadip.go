@@ -3,6 +3,7 @@ package hydra
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,6 +15,16 @@ var (
 	deadCnt = map[string]int{}
 	deadAt  = map[string]time.Time{}
 )
+
+// Патч 54: карантин привязан к сети (адрес, мёртвый на сотовой, не пропускается на Wi-Fi).
+var deadNetTag atomic.Value // string
+
+func setDeadNet(nk string) { deadNetTag.Store(nk) }
+
+func deadKey(host string) string {
+	t, _ := deadNetTag.Load().(string)
+	return t + "|" + host
+}
 
 const (
 	deadAfter = 3
@@ -28,12 +39,13 @@ func noteDeadIP(host string) {
 	deadMu.Lock()
 	defer deadMu.Unlock()
 	now := time.Now()
-	if t, ok := deadAt[host]; ok && now.Sub(t) > deadFor {
-		deadCnt[host] = 0
+	k := deadKey(host)
+	if t, ok := deadAt[k]; ok && now.Sub(t) > deadFor {
+		deadCnt[k] = 0
 	}
-	deadCnt[host]++
-	deadAt[host] = now
-	if deadCnt[host] == deadAfter {
+	deadCnt[k]++
+	deadAt[k] = now
+	if deadCnt[k] == deadAfter {
 		Logf("   адрес %s: %d провала подряд без единого пакета — пропускаю все его порты на %d мин", host, deadAfter, int(deadFor.Minutes()))
 	}
 }
@@ -42,8 +54,9 @@ func noteDeadIP(host string) {
 func deadIPUntil(host string) (time.Time, bool) {
 	deadMu.Lock()
 	defer deadMu.Unlock()
-	if deadCnt[host] >= deadAfter {
-		if t, ok := deadAt[host]; ok && time.Since(t) < deadFor {
+	k := deadKey(host)
+	if deadCnt[k] >= deadAfter {
+		if t, ok := deadAt[k]; ok && time.Since(t) < deadFor {
 			return t.Add(deadFor), true
 		}
 	}
@@ -53,8 +66,9 @@ func deadIPUntil(host string) (time.Time, bool) {
 // noteAliveIP: адрес ответил — карантин снимается.
 func noteAliveIP(host string) {
 	deadMu.Lock()
-	delete(deadCnt, host)
-	delete(deadAt, host)
+	k := deadKey(host)
+	delete(deadCnt, k)
+	delete(deadAt, k)
 	deadMu.Unlock()
 }
 

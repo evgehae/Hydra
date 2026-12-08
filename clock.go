@@ -87,6 +87,12 @@ func learnClockSkew(ctx context.Context, dial func(ctx context.Context, network,
 	if skew < 10*time.Minute && skew > -10*time.Minute {
 		return false
 	}
+	// Патч 54: время сервера принимаем только в правдоподобном окне (защита от подсунутого заголовка Date):
+	// не раньше выхода этой версии и не позже 2040 года.
+	if t.Before(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)) || t.After(time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		Logf("⏰ время сервера (%s) вне допустимого окна — поправку не применяю", t.UTC().Format("2006-01-02"))
+		return false
+	}
 	clockSkew.Store(int64(skew))
 	Logf("⏰ часы устройства неверны на %s: для проверки сертификатов использую время сервера", skew.Round(time.Minute))
 	return true

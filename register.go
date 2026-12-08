@@ -392,6 +392,7 @@ func (r *Registrar) raceOnce(ctx context.Context) (*Account, error) {
 		rt := routes[started]
 		started++
 		go func() {
+			defer recoverLog()
 			actx, c := context.WithTimeout(rctx, r.Timeout)
 			defer c()
 			acc, err := r.attempt(actx, rt)

@@ -43,6 +43,7 @@ func (f *Front) Listen(addr string) (string, error) {
 	}
 	f.ln = ln
 	go func() {
+		defer recoverLog()
 		for {
 			c, err := ln.Accept()
 			if err != nil {

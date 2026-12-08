@@ -132,6 +132,7 @@ func (o *Orchestrator) race(ctx context.Context, net, skip string) (Tunnel, Stra
 		s := cands[started]
 		started++
 		go func() {
+			defer recoverLog()
 			t0 := time.Now()
 			dctx, c := context.WithTimeout(rctx, o.cfg.DialTimeout)
 			defer c()
@@ -243,6 +244,7 @@ func (o *Orchestrator) warm(ctx context.Context, net, skip string) *standby {
 	cctx, cancel := context.WithCancel(ctx)
 	sb := &standby{cancel: cancel, ch: make(chan standbyRes, 1)}
 	go func() {
+		defer recoverLog()
 		t, s, err := o.race(cctx, net, skip)
 		sb.ch <- standbyRes{t, s, err}
 	}()
@@ -252,6 +254,7 @@ func (o *Orchestrator) warm(ctx context.Context, net, skip string) *standby {
 func (sb *standby) stop() {
 	sb.cancel()
 	go func() {
+		defer recoverLog()
 		if r := <-sb.ch; r.err == nil {
 			r.t.Close()
 		}

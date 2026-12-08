@@ -91,7 +91,7 @@ type Engine struct {
 	events  chan Event
 	tunDead chan struct{}
 	once    sync.Once
-	soft    bool
+	soft    atomic.Bool
 	softUntil     time.Time // патч 48: когда закончится автоматический режим «любой дата-центр»
 	blockedRounds int       // патч 48: сколько кругов подряд все адреса вели в запрещённые дата-центры
 
@@ -181,7 +181,7 @@ func (e *Engine) emit(kind, strategy, msg string) {
 func (e *Engine) Close() { e.once.Do(func() { e.tun.Close() }) }
 
 func (e *Engine) policy() *ColoPolicy {
-	if e.soft {
+	if e.soft.Load() {
 		return nil
 	}
 	return e.cfg.Policy
@@ -504,7 +504,16 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 	dev := newAttemptDev(e, actx.Done(), true)
 	e.active.Store(dev)
 	errc := make(chan error, 1)
-	go func() { errc <- e.cfg.Runner(actx, dev, s) }()
+	go func() {
+		// Патч 54: паника внутри раннера (usque / wireguard) не должна валить процесс — превращаем её в ошибку попытки
+		defer func() {
+			if r := recover(); r != nil {
+				Logf("⚠ паника в раннере: %v", r)
+				go func() { errc <- fmt.Errorf("паника раннера: %v", r) }()
+			}
+		}()
+		errc <- e.cfg.Runner(actx, dev, s)
+	}()
 
 	timeout := e.cfg.UpTimeout
 	if e.cfg.Mem.Worked(nk, s.ID) {
@@ -588,9 +597,10 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 	}
 
 	e.cfg.Mem.Record(nk, s.ID, true, time.Since(start))
+	noteAliveIP(hostOnly(s.Params["endpoint"]))
 	e.cfg.Mem.NoteHall(nk, s, colo, rtt, false)
 	msg := ""
-	if e.soft {
+	if e.soft.Load() {
 		msg = "режим «всё равно»: другого дата-центра нет"
 		Logf("   ⚠ %s", msg)
 	}
@@ -687,8 +697,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		default:
 		}
 		nk := e.cfg.NetKey()
-		if e.soft && !e.softUntil.IsZero() && time.Now().After(e.softUntil) {
-			e.soft = false
+		setDeadNet(nk)
+		if e.soft.Load() && !e.softUntil.IsZero() && time.Now().After(e.softUntil) {
+			e.soft.Store(false)
 			e.softUntil = time.Time{}
 			Logf("↩ режим «любой дата-центр» закончился — снова действуют правила дата-центров")
 		}
@@ -700,7 +711,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 			lastNK = nk
 			blocked = map[string]time.Time{}
-			e.soft = false
+			e.soft.Store(false)
 			skip = ""
 			if n := e.cfg.Mem.Prune(nk); n > 0 {
 				Logf("🧹 убрал %d придуманных способов, которые в этой сети не работают", n)
@@ -784,8 +795,8 @@ func (e *Engine) Run(ctx context.Context) error {
 		if restart {
 			continue
 		}
-		if sawBlocked && e.cfg.SoftFallback && !e.soft {
-			e.soft = true
+		if sawBlocked && e.cfg.SoftFallback && !e.soft.Load() {
+			e.soft.Store(true)
 			blocked = map[string]time.Time{}
 			e.clearBadColos("")
 			Logf("⚠ все рабочие адреса ведут в запрещённые дата-центры; включён режим «всё равно» — принимаю любой")
@@ -794,7 +805,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		// Патч 48: «все адреса в запрещённых дата-центрах» — не тупик и не окно ожидания. Сначала пополняем набор стратегий и
 		// пробуем другие пути; если два круга подряд безуспешно — на 15 минут принимаем любой дата-центр, потом возвращаемся к правилам.
 		blockedNow := sawBlocked || (ran == 0 && skipped > 0)
-		if blockedNow && !e.soft {
+		if blockedNow && !e.soft.Load() {
 			e.blockedRounds++
 			Logf("🔄 круг %d: адреса ведут в запрещённые дата-центры — пополняю набор стратегий и пробую другие пути (запрещённый дата-центр не принимаю)", e.blockedRounds)
 			e.grow(nk)

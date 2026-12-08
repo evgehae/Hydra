@@ -122,6 +122,7 @@ func (r *UDPRelay) peer(from *net.UDPAddr) *net.UDPConn {
 	r.sendFakes(c)
 	r.peers[key] = c
 	go func() {
+		defer recoverLog()
 		buf := make([]byte, 65535)
 		for {
 			n, err := c.Read(buf)

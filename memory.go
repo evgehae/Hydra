@@ -57,6 +57,15 @@ func LoadMemory(path string) (*Memory, error) {
 		return m, err
 	}
 	if err := json.Unmarshal(b, m); err != nil {
+		// Патч 54: битый файл не затираем молча — откладываем в .corrupt и пробуем резервную копию .bak
+		_ = os.Rename(path, path+".corrupt")
+		m.Nets = map[string]map[string]*stat{}
+		if bb, e2 := os.ReadFile(path + ".bak"); e2 == nil && json.Unmarshal(bb, m) == nil {
+			if m.Nets == nil {
+				m.Nets = map[string]map[string]*stat{}
+			}
+			return m, nil
+		}
 		m.Nets = map[string]map[string]*stat{}
 		return m, err
 	}
@@ -137,6 +146,10 @@ func (m *Memory) Save() error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
+	}
+	// Патч 54: перед заменой сохраняем предыдущую рабочую копию
+	if old, e0 := os.ReadFile(m.path); e0 == nil && len(old) > 2 {
+		_ = os.WriteFile(m.path+".bak", old, 0o600)
 	}
 	tmp := m.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
