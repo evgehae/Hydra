@@ -1,0 +1,198 @@
+//go:build usque
+
+package mobile
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	hydra "hydra/core"
+)
+
+// Патч 51: фоновый опрос запасных слотов БЕЗ остановки основного туннеля.
+// Поднимается второй (пробный) движок на виртуальном TUN: у него свой аккаунт слота, он проходит стратегии слота,
+// после подключения проверяет Telegram и YouTube (те же проверки, что у основного туннеля) и закрывается.
+// Основной VPN при этом не трогается: никакого мигания интернета.
+
+var probeMu sync.Mutex
+
+// nullTun — виртуальный TUN: приложений за ним нет, читать нечего, писать некуда.
+type nullTun struct {
+	done chan struct{}
+	once sync.Once
+}
+
+func newNullTun() *nullTun { return &nullTun{done: make(chan struct{})} }
+
+func (t *nullTun) Read(p []byte) (int, error)  { <-t.done; return 0, io.EOF }
+func (t *nullTun) Write(p []byte) (int, error) { return len(p), nil }
+func (t *nullTun) Close() error                { t.once.Do(func() { close(t.done) }); return nil }
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// parseChecks — те же правила, что в службе: YouTube «мёртв», только если не отвечают оба медиа-хоста либо www вместе с медиа.
+func parseChecks(res string) (yt, tg bool) {
+	var wwwBad, gvBad, imgBad bool
+	for _, l := range strings.Split(res, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(l, "✔ Telegram"):
+			tg = true
+		case strings.HasPrefix(l, "✘ YouTube"):
+			wwwBad = true
+		case strings.HasPrefix(l, "✘ Медиа YouTube (googlevideo)"):
+			gvBad = true
+		case strings.HasPrefix(l, "✘ Медиа YouTube (ytimg)"):
+			imgBad = true
+		}
+	}
+	ytBad := (gvBad && imgBad) || (wwwBad && (gvBad || imgBad))
+	return !ytBad, tg
+}
+
+// ProbeSlot опрашивает слот отдельным движком. Ответ: "<R>|<yt>|<tg>|<rtt мс>|<дата-центр>|<стратегия>|<сообщение>",
+// где R: 1 — слот подключился (дальше смотреть yt/tg), 0 — не подключился, ? — проверка прервана, результат не считать.
+func ProbeSlot(dir, id, spec string, timeoutSec int) string {
+	fail := func(msg string) string { return "0|0|0|0|||" + strings.ReplaceAll(msg, "|", "/") }
+	if !slotIDRe.MatchString(id) {
+		return fail("плохой id слота")
+	}
+	if timeoutSec < 15 {
+		timeoutSec = 15
+	}
+	if timeoutSec > 90 {
+		timeoutSec = 90
+	}
+	if !probeMu.TryLock() {
+		return "?|0|0|0|||пробный движок занят"
+	}
+	defer probeMu.Unlock()
+
+	acc, err := hydra.LoadAccount(slotPath(dir, id))
+	if err != nil || acc == nil {
+		return fail("аккаунт слота не найден")
+	}
+	runners := map[string]hydra.Runner{}
+	var strategies []hydra.Strategy
+	var wgp *hydra.WGPool
+	if acc.Kind == "wg" {
+		wgp = hydra.NewWGPool(acc)
+		r, err := hydra.NewWGPoolRunner(wgp)
+		if err != nil {
+			return fail(err.Error())
+		}
+		runners["wg"] = r
+		strategies = hydra.WGStrategies(acc)
+	} else {
+		r, err := hydra.NewMasqueRunner(acc)
+		if err != nil {
+			return fail(err.Error())
+		}
+		runners["masque"] = r
+		strategies = hydra.MasqueStrategies(acc)
+	}
+	var only []hydra.Strategy
+	for _, s := range strategies {
+		if slotMatch(spec, s.ID) {
+			only = append(only, s)
+		}
+	}
+	if len(only) > 0 {
+		strategies = only
+	}
+	if len(strategies) == 0 {
+		return fail("нет стратегий")
+	}
+	ip := net.ParseIP(strings.Split(acc.AddrV4, "/")[0])
+	if ip == nil {
+		return fail("в аккаунте нет IPv4")
+	}
+	runner := func(ctx context.Context, d hydra.PacketDevice, s hydra.Strategy) error {
+		r := runners[s.Transport]
+		if r == nil {
+			return fmt.Errorf("нет транспорта %q", s.Transport)
+		}
+		return r(ctx, d, s)
+	}
+
+	cfg := hydra.DefaultEngineConfig()
+	cfg.LocalIP = ip
+	cfg.Strategies = strategies
+	cfg.Runner = runner
+	cfg.Policy = currentPolicy()
+	cfg.NetKey = func() string { return "probe" } // своя «сеть» в памяти пробного движка: основную память не трогаем
+	cfg.SoftFallback = currentFallback()
+	cfg.DropV6 = true
+	cfg.ServiceGate = false // Telegram/YouTube проверяем сами, ниже
+	cfg.YouTubeGate = false
+	cfg.NetAlive = realNetAlive
+	cfg.CanRun = func(s hydra.Strategy) bool { return wgp.CanRun(s) } // wgp может быть nil: метод это учитывает
+	cfg.Parallel = 1
+	cfg.NoSlotRelax = true
+	cfg.UpTimeout = time.Duration(currentUpTimeout()) * time.Millisecond
+
+	tun := newNullTun()
+	e := hydra.NewEngine(tun, cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSec+40)*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if r := recover(); r != nil {
+				hydra.Logf("💥 паника пробного движка: %v", r)
+			}
+		}()
+		e.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		e.Close()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}()
+
+	deadline := time.Now().Add(time.Duration(timeoutSec) * time.Second)
+	up := false
+	var st hydra.Status
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		st = e.Status()
+		if st.State == "up" {
+			up = true
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if !up {
+		return fail(fmt.Sprintf("не поднялся за %d с (%s)", timeoutSec, st.Strategy))
+	}
+	st = e.Status()
+
+	ck, ckCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer ckCancel()
+	res := e.ServiceCheck(ck)
+	if strings.Contains(res, "очередь проб переполнена") || strings.Contains(res, "проверять нечего") {
+		return "?|0|0|0|||проверка прервана"
+	}
+	yt, tg := parseChecks(res)
+	if !yt { // подтверждение: одна повторная проверка через несколько секунд (как в службе: два провала подряд)
+		time.Sleep(5 * time.Second)
+		res = e.ServiceCheck(ck)
+		if strings.Contains(res, "очередь проб переполнена") || strings.Contains(res, "проверять нечего") {
+			return "?|0|0|0|||проверка прервана"
+		}
+		yt, tg = parseChecks(res)
+	}
+	return fmt.Sprintf("1|%d|%d|%d|%s|%s|ok", b2i(yt), b2i(tg), st.RTT.Milliseconds(), st.Colo, st.Strategy)
+}
