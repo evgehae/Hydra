@@ -25,7 +25,9 @@ object RootHelper {
     fun hasRoot(): Boolean {
         val now = SystemClock.elapsedRealtime()
         val st = rootState
-        if (st != 0 && now - rootCheckedAt < (if (st > 0) 300_000L else 30_000L)) return st > 0
+        val ttl = if (st > 0) 300_000L else 30_000L
+        val fresh = ttl > (now - rootCheckedAt)
+        if (st != 0 && fresh) return st > 0
         val (c, o) = su(listOf("id"), 4000)
         val ok = c == 0 && o.contains("uid=0")
         rootState = if (ok) 1 else -1
