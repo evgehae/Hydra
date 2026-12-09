@@ -1,5 +1,12 @@
 # Журнал изменений
 
+## Патч 65 — обучение на сторонних рабочих AmneziaWG
+Импортированные конфиги (MAX и др.), где открываются TG+YT, учат генератор:
+- **`LearnFromImportedConf`**: из .conf — Endpoint, Jc/Jmin/Jmax → гены, generated, зал славы (4 пролога).
+- **`inventAmneziaWG`**: ≥55% профиль **j4 (4/40/70)**; порты **2408/500**; proven hosts (162.159.192/195, 188.114.96, 8.47.69, engage.cloudflareclient.com).
+- **Гены**: jmin, jmax, sig, host учитываются PickGene.
+- При импорте в пул и при TG+YT ✔ на импорт-слоте — параметры сами уходят в память сети.
+
 ## Патч 64 — автохил «TCP ок, видео нет» (ТВ / YouTube)
 Проба сервисов ходила по TCP и рисовала YT ✔, а SmartTube/YouTube TV крутили пустой экран: QUIC мёртв или googlevideo без данных, heal не стартовал.
 - **`MediaPathWeak()`** (appflows.go): по реальным потокам приложений — googlevideo/ytimg/youtube с SYN, но почти без принятых байт, или QUIC без ответа.

@@ -28,8 +28,12 @@ func geneKeys(s Strategy) []string {
 	add("keep", s.Params["keep"])
 	add("noise", s.Params["noise"])
 	add("jc", s.Params["jc"])
-	if _, port, err := net.SplitHostPort(s.Params["endpoint"]); err == nil {
+	add("jmin", s.Params["jmin"])
+	add("jmax", s.Params["jmax"])
+	add("sig", s.Params["sig"])
+	if host, port, err := net.SplitHostPort(s.Params["endpoint"]); err == nil {
 		add("port", port)
+		add("host", host)
 	}
 	return ks
 }

@@ -241,41 +241,81 @@ func GenerateVariants(nk string, mem *Memory, all []Strategy, n int, rnd *rand.R
 
 // learn придумывает и запоминает новые способы для этой сети.
 
+// provenWGHosts — endpoint'ы из полевых отчётов и сторонних AmneziaWG, где открывались TG+YT.
+var provenWGHosts = []string{
+	"162.159.192.1", "162.159.192.2", "162.159.192.3", "162.159.192.4", "162.159.192.6",
+	"162.159.195.1", "162.159.195.2", "162.159.195.3",
+	"188.114.96.1", "188.114.96.41", "188.114.97.1", "188.114.98.1",
+	"8.47.69.0", "8.47.69.1", "8.47.69.3",
+	"8.6.112.0", "8.6.112.1", "8.6.112.3",
+	"engage.cloudflareclient.com",
+}
+
 // inventAmneziaWG — полностью автоматические «конфиги» WG: endpoint × порт × пролог × junk.
-// Не импорт руками: Гидра сама плодит варианты, когда мало рабочих стратегий.
+// Патч 65: сильнее тянем к профилю рабочих AmneziaWG (Jc=4 Jmin=40 Jmax=70, порты 2408/500,
+// proven hosts) и к генам, выученным из импортированных конфигов.
 func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 	if n <= 0 {
 		return nil
 	}
-	// Патч 52: на cell почти всегда живёт h3+:2408; меньше мёртвых stun/quic/500.
 	cell := strings.HasPrefix(nk, "cell:")
 	var sigs, ports []string
 	if cell {
-		sigs = []string{"h3", "h3", "h3", "h3", "dns", "quic", "stun", ""}
-		ports = []string{"2408", "2408", "2408", "2408", "500", "4500", "1701", "8443"}
+		sigs = []string{"h3", "h3", "h3", "stun", "quic", "dns", ""}
+		ports = []string{"2408", "2408", "2408", "500", "500", "4500", "1701"}
 	} else {
-		sigs = []string{"h3", "stun", "quic", "qv", "dns", "sip", "h3", ""}
-		ports = []string{"2408", "500", "4500", "1701", "1180", "1387", "3476", "1018", "8443", "4443", "2408"}
+		// Wi-Fi / TV: s3/stun и q3 часто живые; 500 и 2408 — как в рабочих .conf
+		sigs = []string{"stun", "stun", "h3", "quic", "qv", "dns", ""}
+		ports = []string{"2408", "2408", "500", "500", "500", "4500", "1701", "8443"}
 	}
-	hosts := make([]string, 0, 40)
+	if mem != nil {
+		sigs = []string{
+			mem.PickGene(nk, "wg.sig", sigs, rnd),
+			sigs[rnd.Intn(len(sigs))],
+		}
+		ports = []string{
+			mem.PickGene(nk, "wg.port", ports, rnd),
+			ports[rnd.Intn(len(ports))],
+		}
+	}
+	hosts := make([]string, 0, 48)
+	hosts = append(hosts, provenWGHosts...)
 	for _, sub := range wgSubnets {
 		for _, host := range []int{1, 2, 3, 4, 6, 7, 10} {
 			hosts = append(hosts, fmt.Sprintf("%s.%d", sub, host))
 		}
 	}
 	rnd.Shuffle(len(hosts), func(i, j int) { hosts[i], hosts[j] = hosts[j], hosts[i] })
+	// proven чаще в начале после shuffle: 40% слотов берём из proven
 	var out []Strategy
-	for i := 0; i < n && i < len(hosts)*2; i++ {
-		h := hosts[i%len(hosts)]
+	seen := map[string]bool{}
+	for i := 0; i < n*3 && len(out) < n; i++ {
+		var h string
+		if rnd.Intn(100) < 45 {
+			h = provenWGHosts[rnd.Intn(len(provenWGHosts))]
+		} else {
+			h = hosts[i%len(hosts)]
+		}
 		port := ports[rnd.Intn(len(ports))]
 		sig := sigs[rnd.Intn(len(sigs))]
-		jc := 2 + rnd.Intn(6)
-		jmin := 30 + rnd.Intn(30)
-		jmax := jmin + 20 + rnd.Intn(80)
-		if cell && sig == "h3" {
-			jc = 2 + rnd.Intn(3)
-			jmin = 40 + rnd.Intn(20)
-			jmax = jmin + 20 + rnd.Intn(40)
+		// Патч 65: ≥55% — профиль j4 как у рабочих сторонних AmneziaWG
+		var jc, jmin, jmax int
+		if rnd.Intn(100) < 55 {
+			jc, jmin, jmax = 4, 40, 70
+		} else if mem != nil {
+			jc = atoiDefault(mem.PickGene(nk, "wg.jc", []string{"4", "2", "3", "6", "8", "16"}, rnd), 4)
+			jmin = atoiDefault(mem.PickGene(nk, "wg.jmin", []string{"40", "30", "50", "10"}, rnd), 40)
+			jmax = atoiDefault(mem.PickGene(nk, "wg.jmax", []string{"70", "50", "90", "120"}, rnd), 70)
+			if jmax <= jmin {
+				jmax = jmin + 30
+			}
+		} else {
+			jc = 2 + rnd.Intn(6)
+			jmin = 30 + rnd.Intn(30)
+			jmax = jmin + 20 + rnd.Intn(80)
+		}
+		if cell && sig == "h3" && rnd.Intn(100) < 40 {
+			jc, jmin, jmax = 4, 40, 70
 		}
 		ep := net.JoinHostPort(h, port)
 		sigTag := sig
@@ -283,6 +323,10 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 			sigTag = "plain"
 		}
 		id := fmt.Sprintf("wg/%s/auto:%s-%d-%d-%d", ep, sigTag, jc, jmin, jmax)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		out = append(out, Strategy{
 			ID:        id,
 			Transport: "wg",
@@ -296,6 +340,85 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 		})
 	}
 	return out
+}
+
+// LearnFromImportedConf — патч 65: сторонний .conf (AmneziaWG/WG) → endpoint/порт/junk
+// в гены, generated и зал славы. nk — wifi:… / cell:… / "wifi:*".
+func LearnFromImportedConf(mem *Memory, nk, conf string) int {
+	if mem == nil || conf == "" {
+		return 0
+	}
+	if nk == "" {
+		nk = "wifi:*"
+	}
+	ep, jc, jmin, jmax := "162.159.192.1:2408", 4, 40, 70
+	for _, line := range strings.Split(conf, "\n") {
+		line = strings.TrimSpace(line)
+		low := strings.ToLower(line)
+		switch {
+		case strings.HasPrefix(low, "endpoint"):
+			if i := strings.Index(line, "="); i >= 0 {
+				ep = strings.TrimSpace(line[i+1:])
+			}
+		case strings.HasPrefix(low, "jc") && !strings.HasPrefix(low, "jmin") && !strings.HasPrefix(low, "jmax"):
+			if i := strings.Index(line, "="); i >= 0 {
+				jc = atoiDefault(strings.TrimSpace(line[i+1:]), jc)
+			}
+		case strings.HasPrefix(low, "jmin"):
+			if i := strings.Index(line, "="); i >= 0 {
+				jmin = atoiDefault(strings.TrimSpace(line[i+1:]), jmin)
+			}
+		case strings.HasPrefix(low, "jmax"):
+			if i := strings.Index(line, "="); i >= 0 {
+				jmax = atoiDefault(strings.TrimSpace(line[i+1:]), jmax)
+			}
+		}
+	}
+	if jmax <= jmin {
+		jmax = jmin + 30
+	}
+	if jc <= 0 {
+		jc = 4
+	}
+	host, port, err := net.SplitHostPort(ep)
+	if err != nil {
+		host, port = ep, "2408"
+		ep = net.JoinHostPort(host, port)
+	}
+	_ = host
+	_ = port
+	sigs := []string{"stun", "h3", "quic", ""}
+	var gen []Strategy
+	for _, sig := range sigs {
+		sigTag := sig
+		if sigTag == "" {
+			sigTag = "plain"
+		}
+		id := fmt.Sprintf("wg/%s/imp:%s-%d-%d-%d", ep, sigTag, jc, jmin, jmax)
+		gen = append(gen, Strategy{
+			ID:        id,
+			Transport: "wg",
+			Params: map[string]string{
+				"endpoint": ep,
+				"sig":      sig,
+				"jc":       strconv.Itoa(jc),
+				"jmin":     strconv.Itoa(jmin),
+				"jmax":     strconv.Itoa(jmax),
+			},
+		})
+	}
+	for range 3 {
+		for _, s := range gen {
+			mem.RecordGenes(nk, s, true)
+			mem.Record(nk, s.ID, true, 80*time.Millisecond)
+		}
+	}
+	mem.AddGenerated(nk, gen)
+	for _, s := range gen {
+		mem.NoteHall(nk, s, "", 80*time.Millisecond, false)
+	}
+	Logf("🧬 из импорта: %s Jc=%d/%d/%d → %d стратегий в память сети %s", ep, jc, jmin, jmax, len(gen), nk)
+	return len(gen)
 }
 
 func (e *Engine) learn(nk string) {
