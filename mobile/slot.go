@@ -76,6 +76,22 @@ func ExportSlotConfig(dir, id string) string {
 	return "# MASQUE-аккаунт WARP\n# id: " + a.ID + "\n# адрес в туннеле: " + stripMask(a.AddrV4) + "\n"
 }
 
+// ImportSlotConfig — сохранить сторонний WireGuard/WARP .conf в слот пула.
+// Пустой ответ — успех; иначе текст ошибки. Патч 63.
+func ImportSlotConfig(dir, id, text string) string {
+	if !slotIDRe.MatchString(id) {
+		return "плохой id слота"
+	}
+	a, err := hydra.ParseWGConfig(text)
+	if err != nil {
+		return err.Error()
+	}
+	if err := a.Save(slotPath(dir, id)); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 // DeleteSlot удаляет аккаунт слота.
 func DeleteSlot(dir, id string) {
 	if !slotIDRe.MatchString(id) {
