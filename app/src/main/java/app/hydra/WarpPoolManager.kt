@@ -702,7 +702,14 @@ class WarpPoolManager(
                 onProgress("Ошибка ${typeLabel(type)}: " + rep.lineSequence().firstOrNull().orEmpty())
                 return@withContext null
             }
-            val conf = try { mobile.Mobile.exportSlotConfig(dir, id) } catch (_: Throwable) { "" }
+            // Патч 67: как warp-ru — j4 + I1 на клиенте
+            var conf = ""
+            if (wg) {
+                conf = try { mobile.Mobile.finalizeSlotAmnezia(dir, id).orEmpty() } catch (_: Throwable) { "" }
+            }
+            if (conf.isBlank()) {
+                conf = try { mobile.Mobile.exportSlotConfig(dir, id).orEmpty() } catch (_: Throwable) { "" }
+            }
             val endpoint = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
                 .find(conf)?.groupValues?.getOrNull(1).orEmpty()
             val created = synchronized(this@WarpPoolManager) {
@@ -712,7 +719,7 @@ class WarpPoolManager(
                     name = nextName(),
                     endpoint = endpoint,
                     active = entries.isEmpty(),
-                    note = "создан, ждёт проверки",
+                    note = if (wg) "создан AWG (j4+I1), ждёт проверки" else "создан, ждёт проверки",
                     confText = conf,
                 )
                 entries = entries + ne

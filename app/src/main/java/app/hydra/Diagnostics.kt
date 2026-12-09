@@ -204,6 +204,32 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     return sb.toString()
 }
 
+/** Патч 67: поделиться файлом опыта (JSON) или произвольным текстом как файлом. */
+fun shareTextFile(ctx: android.content.Context, text: String, prefix: String, mime: String = "text/plain") {
+    try {
+        val dir = java.io.File(ctx.cacheDir, "reports")
+        dir.mkdirs()
+        val name = prefix + "-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) +
+            if (mime.contains("json")) ".json" else ".txt"
+        val f = java.io.File(dir, name)
+        f.writeText(text)
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+        val i = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, name)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.clipData = android.content.ClipData.newRawUri(name, uri)
+        ctx.startActivity(android.content.Intent.createChooser(i, null).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    } catch (_: Throwable) {
+        try {
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, text.takeLast(200_000))
+            ctx.startActivity(android.content.Intent.createChooser(i, null))
+        } catch (_: Throwable) { }
+    }
+}
+
 /** Отправляет отчёт файлом .txt (так его принимают мессенджеры и почта); если не вышло — текстом. */
 fun shareReport(ctx: android.content.Context, textFull: String) {
     val text = compactReport(textFull)

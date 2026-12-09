@@ -182,6 +182,40 @@ fun DiagnosticsScreen(
             }
         )
         SettingRow(
+            "Поделиться опытом",
+            "Удачные/неудачные стратегии и гены (без ключей) — можно скинуть разработчику или влить на другое устройство",
+            onClick = {
+                try {
+                    val dir = ctx.filesDir.absolutePath
+                    val json = mobile.Mobile.exportExperience(dir, "from diagnostics")
+                    if (json.isNullOrBlank()) {
+                        android.widget.Toast.makeText(ctx, "Память пуста", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        shareTextFile(ctx, json, "hydra-experience", "application/json")
+                    }
+                } catch (t: Throwable) {
+                    android.widget.Toast.makeText(ctx, t.message ?: "ошибка", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+        val importExp = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            try {
+                val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val r = mobile.Mobile.importExperience(ctx.filesDir.absolutePath, text)
+                android.widget.Toast.makeText(ctx, if (r.startsWith("OK")) "Опыт влит: $r" else r, android.widget.Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                android.widget.Toast.makeText(ctx, t.message ?: "ошибка", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        SettingRow(
+            "Влить опыт из файла",
+            "JSON hydra-experience с другого устройства",
+            onClick = { importExp.launch(arrayOf("application/json", "text/*", "*/*")) }
+        )
+        SettingRow(
             stringResource(R.string.diag_copy_report),
             value = if (copied) stringResource(R.string.diag_report_copied) else null,
             onClick = {

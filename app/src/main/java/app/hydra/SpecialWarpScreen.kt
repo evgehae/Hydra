@@ -502,7 +502,15 @@ fun SpecialWarpScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { detailsId = null }) { Text("Закрыть") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val confShare = det.confText
+                    if (confShare.isNotBlank()) {
+                        TextButton(onClick = {
+                            shareTextFile(ctx, confShare, "hydra-${det.name}", "text/plain")
+                        }) { Text("Скачать .conf") }
+                    }
+                    TextButton(onClick = { detailsId = null }) { Text("Закрыть") }
+                }
             },
             dismissButton = {
                 if (det.locked) {
