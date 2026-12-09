@@ -258,16 +258,20 @@ func (m *Memory) FlowTTL(nk string) time.Duration {
 	return time.Duration(medianSec(v)) * time.Second
 }
 
-// FlowTTLRotate — TTL для плановой ротации: не короче 10 минут.
-// Даже если медиана в отчёте ещё «набирается», живой путь не крутим чаще.
+// FlowTTLRotate — TTL для плановой ротации.
+// Патч 62: если замеров жизни потока ещё нет (медиана 0), не крутить каждые 10 минут —
+// на ТВ/ethernet стабильный WG s3 жил часами, а ротация раз в 10 мин давала ложные HEALTH_FAIL.
 func (m *Memory) FlowTTLRotate(nk string) time.Duration {
 	ttl := m.FlowTTL(nk)
 	const floor = 10 * time.Minute
+	const noDataFloor = 45 * time.Minute // нет ≥3 замеров → редкая ротация
+	const ceil = 90 * time.Minute
+	if ttl == 0 {
+		return noDataFloor
+	}
 	if ttl < floor {
 		return floor
 	}
-	// верхняя разумная граница: не держать один поток сутками без смены
-	const ceil = 45 * time.Minute
 	if ttl > ceil {
 		return ceil
 	}

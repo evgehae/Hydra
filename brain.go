@@ -59,25 +59,46 @@ func (m *Memory) RecordService(nk, sid, svc string, ok bool) {
 	m.saveSoonLocked()
 }
 
-// svcBonusLocked — поправка к оценке стратегии по тому, как через неё доходили сервисы
-// (от −0.15 до +0.15; нет данных — 0). Вызывать под m.mu.
+// svcBonusLocked — поправка к оценке стратегии по тому, как через неё доходили сервисы.
+// Патч 62: сильнее учитываем YouTube и Telegram (полевые отчёты: h3/q3 с TG✔ но YT✘ не должны
+// обгонять s3 с полным набором; на МТС h3/HEL с YT 0/7 не должен быть первым).
+// Диапазон примерно −0.45…+0.45; нет данных — 0. Вызывать под m.mu.
 func (m *Memory) svcBonusLocked(nk, sid string) float64 {
 	if len(m.Svc) == 0 {
 		return 0
 	}
 	prefix := nk + "|" + sid + "|"
-	sum, n := 0.0, 0
+	weight := func(svc string) float64 {
+		s := strings.ToLower(svc)
+		switch {
+		case strings.Contains(s, "youtube"):
+			return 1.4
+		case strings.Contains(s, "telegram"):
+			return 1.1
+		case strings.Contains(s, "whatsapp"):
+			return 1.0
+		default:
+			return 0.6
+		}
+	}
+	sumW, sumR := 0.0, 0.0
 	for k, st := range m.Svc {
 		if !strings.HasPrefix(k, prefix) {
 			continue
 		}
-		sum += float64(st.OK+1) / float64(st.OK+st.Fail+2)
-		n++
+		svc := strings.TrimPrefix(k, prefix)
+		w := weight(svc)
+		rate := float64(st.OK+1) / float64(st.OK+st.Fail+2)
+		if strings.Contains(strings.ToLower(svc), "youtube") && st.Fail >= 3 && st.OK == 0 {
+			rate = 0.05
+		}
+		sumW += w
+		sumR += w * rate
 	}
-	if n == 0 {
+	if sumW == 0 {
 		return 0
 	}
-	return (sum/float64(n) - 0.5) * 0.3
+	return (sumR/sumW - 0.5) * 0.7
 }
 
 // ServiceMatrix — читаемая таблица «стратегия → сервисы» для этой сети (для отчёта).

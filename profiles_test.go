@@ -27,9 +27,9 @@ func TestFlowLifeMedianAndForget(t *testing.T) {
 	if m.FlowTTL("cell:1") != 0 {
 		t.Fatal("после ForgetNet замеров быть не должно")
 	}
-	// без замеров Rotate всё равно даёт пол
-	if got := m.FlowTTLRotate("cell:2"); got != 10*time.Minute {
-		t.Fatalf("пустая сеть Rotate floor: %v", got)
+	// Патч 62: без замеров — высокий пол (45 мин), не 10 мин
+	if got := m.FlowTTLRotate("cell:2"); got != 45*time.Minute {
+		t.Fatalf("пустая сеть Rotate noDataFloor: %v", got)
 	}
 }
 
