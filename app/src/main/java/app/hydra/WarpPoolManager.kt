@@ -305,7 +305,14 @@ class WarpPoolManager(
             entries.firstOrNull { it.id == targetId }?.let { e ->
                 if (e.confText.isNotBlank() && (e.note.contains("импорт") || e.locked)) {
                     try {
-                        mobile.Mobile.learnFromImportedConf(dir, "wifi:*", e.confText)
+                        val keys = linkedSetOf("wifi:*", "cell:*")
+                        try {
+                            val cur = mobile.Mobile.getNetKey()?.trim().orEmpty()
+                            if (cur.isNotEmpty() && cur != "default") keys.add(cur)
+                        } catch (_: Throwable) { }
+                        for (nk in keys) {
+                            mobile.Mobile.learnFromImportedConf(dir, nk, e.confText)
+                        }
                     } catch (_: Throwable) { }
                 }
             }
@@ -807,22 +814,20 @@ class WarpPoolManager(
         )
         entries = entries + ne
         if (ne.active) setActive(ne.id, asPrimary = true) else save()
-        // Патч 65: параметры импорта (endpoint, Jc/Jmin/Jmax) → гены и генератор стратегий
+        // Патч 65: импорт учит wifi:*, cell:* и текущую сеть (не только Wi‑Fi)
         try {
-            val nk = try {
-                // текущая сеть ядра, иначе wifi:*
-                val st = mobile.Mobile.status().orEmpty()
-                // status не всегда несёт net key — fallback
-                "wifi:*"
-            } catch (_: Throwable) {
-                "wifi:*"
+            val keys = linkedSetOf("wifi:*", "cell:*")
+            try {
+                val cur = mobile.Mobile.getNetKey()?.trim().orEmpty()
+                if (cur.isNotEmpty() && cur != "default") keys.add(cur)
+            } catch (_: Throwable) { }
+            var total = 0
+            for (nk in keys) {
+                total += try { mobile.Mobile.learnFromImportedConf(dir, nk, raw).toInt() } catch (_: Throwable) { 0 }
             }
-            val learned = mobile.Mobile.learnFromImportedConf(dir, nk, raw)
-            if (learned > 0) {
-                android.util.Log.i("Hydra", "import learn: $learned strategies from $endpoint")
+            if (total > 0) {
+                android.util.Log.i("Hydra", "import learn: $total → ${keys.joinToString()} from $endpoint")
             }
-            // также cell priors-agnostic ключ, чтобы генерация на Wi-Fi видела j4
-            mobile.Mobile.learnFromImportedConf(dir, "wifi:*", raw)
         } catch (_: Throwable) { }
         return "OK:$name"
     }
