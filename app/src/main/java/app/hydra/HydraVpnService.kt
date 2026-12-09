@@ -67,6 +67,8 @@ class HydraVpnService : VpnService() {
     private var lastUpStrategy = ""
     /** Патч 39: сколько проверок подряд не прошёл медиа-путь YouTube. */
     @Volatile private var ytFailStreak = 0
+    /** Патч 64: подряд «видео нет» по реальному трафику (не TCP-проба). */
+    @Volatile private var mediaWeakStreak = 0
     /** 0=норм, 1=уже делали soft, 2=full TUN, 3=hard+cache, 4=root */
     private var healLevelReached = 0
     private var healAttemptsWindowStart = 0L
@@ -391,8 +393,15 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setColoPolicy(prefs.blockedColos, prefs.allowColos)
             mobile.Mobile.setFallback(prefs.fallbackAny)
             // Патч 39: «Особое подключение» — ядро поднимается на аккаунте и «вкусе» активного слота пула
-            // Патч 40: блок QUIC (вручную или выставленный Гидрой для этой сети)
-            try { mobile.Mobile.setBlockQuic(prefs.quicForce || prefs.quicBlockActive(currentNetKey())) } catch (_: Throwable) { }
+            // Патч 40/64: блок QUIC. На ТВ и при ytGate — сразу (YouTube часто висит на мёртвом QUIC при «TCP ок»)
+            val forceQuicOff = prefs.quicForce || prefs.quicBlockActive(currentNetKey()) ||
+                prefs.ytGate || prefs.tvProfile || prefs.isLeanback()
+            try {
+                mobile.Mobile.setBlockQuic(forceQuicOff)
+                if (forceQuicOff && !prefs.quicForce && !prefs.quicBlockActive(currentNetKey())) {
+                    jlog("QUIC_BLOCK: ТВ/ytGate — сразу UDP/443 off, YouTube на TCP")
+                }
+            } catch (_: Throwable) { }
             try {
                 WarpPoolManager.applyActiveToCore(prefs)
                 if (prefs.specialWarpMode) WarpPoolHolder.get(applicationContext).ensureRunning()
@@ -929,9 +938,35 @@ private fun effectiveProtocol(): String {
                 try { mobile.Mobile.setBlockQuic(true) } catch (_: Throwable) { }
                 quicDeadStreak = 0
                 jlog("QUIC_BLOCK: QUIC в сети $key не возвращается — включаю блок UDP/443 на 24 ч, YouTube перейдёт на TCP")
+                // Патч 64: после принудительного TCP — soft heal, чтобы плеер переоткрыл потоки
+                if (prefs.autoHeal && prefs.ytGate) {
+                    handler.post {
+                        performHeal("soft", manual = false, reason = "quic dead → TCP + soft")
+                    }
+                }
             }
         } else if (dOut >= 5) {
             quicDeadStreak = 0
+        }
+        // Патч 64: даже без исходящего QUIC — если медиа-путь слабый, копим zombie (следующая service check добьёт)
+        if (prefs.ytGate || prefs.tvProfile || prefs.isLeanback()) {
+            val weak = try { mobile.Mobile.mediaPathWeak() } catch (_: Throwable) { false }
+            if (weak) {
+                mediaWeakStreak++
+                jlog("MEDIA_WEAK(watch): streak=$mediaWeakStreak")
+                if (mediaWeakStreak >= 2 && prefs.autoHeal) {
+                    val nowW = System.currentTimeMillis()
+                    if (nowW - lastForceRestartAt >= 45_000L) {
+                        jlog("MEDIA_ZOMBIE: видео нет при живой TCP-пробе — автолечение")
+                        try { prefs.lastSvcYt = "0"; prefs.lastSvcAt = nowW } catch (_: Throwable) { }
+                        lastForceRestartAt = nowW
+                        mediaWeakStreak = 0
+                        handler.post {
+                            performHeal("soft", manual = false, reason = "media zombie (no video data)")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1043,17 +1078,36 @@ private fun effectiveProtocol(): String {
                 }
                 val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
                 val ytGateOn = try { prefs.ytGate } catch (_: Throwable) { true }
+                // Патч 64: реальный медиа-путь (трафик googlevideo), а не только SYN-проба
+                var mediaZombie = false
+                if (!warm && (ytGateOn || inSpecial || prefs.tvProfile || prefs.isLeanback())) {
+                    val weak = try { mobile.Mobile.mediaPathWeak() } catch (_: Throwable) { false }
+                    if (weak) {
+                        mediaWeakStreak++
+                        jlog("MEDIA_WEAK: googlevideo/ytimg почти без данных (streak=$mediaWeakStreak) — проба TCP могла быть ✔")
+                    } else {
+                        mediaWeakStreak = 0
+                    }
+                    // два окна подряд с «видео нет» при включённом ytGate → как ytDead
+                    mediaZombie = mediaWeakStreak >= 2
+                    if (mediaZombie) {
+                        try {
+                            prefs.lastSvcYt = "0"
+                            prefs.lastSvcAt = tnow
+                        } catch (_: Throwable) { }
+                    }
+                }
                 // Особый режим и «Проверка YouTube»: критичен подтверждённый сбой YouTube. Иначе — старые правила.
                 val serviceCritical = when {
-                    inSpecial -> ytDead
-                    ytGateOn -> ytDead
-                    else -> (tgDead && ytBadNow) || (tgDead && waDead)
+                    inSpecial -> ytDead || mediaZombie
+                    ytGateOn -> ytDead || mediaZombie
+                    else -> (tgDead && ytBadNow) || (tgDead && waDead) || mediaZombie
                 }
                 val critical = mostlyDead || (deadDns && deadBase) ||
                     (okCount != null && total != null && total >= 3 && okCount == 0) ||
                     serviceCritical
                 if (serviceCritical) {
-                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn www=$wwwBad gv=$gvBad img=$imgBad tg=$tgDead streak=$ytFailStreak → critical")
+                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn www=$wwwBad gv=$gvBad img=$imgBad tg=$tgDead streak=$ytFailStreak mediaZombie=$mediaZombie → critical")
                 }
 
                 // Метрики и замена слота пула (только вне прогрева; провал слота — только подтверждённый)
@@ -1084,7 +1138,8 @@ private fun effectiveProtocol(): String {
                         jlog("HEALTH_CHECK_RECOVERED streak_was=$serviceFailStreak")
                     }
                     serviceFailStreak = 0
-                    healLevelReached = 0
+                    // mediaWeak сбрасывается только при не-weak выше; heal ladder сбрасываем при полном OK
+                    if (mediaWeakStreak == 0) healLevelReached = 0
                     lastSuccessfulServiceAt = System.currentTimeMillis()
                     return@Thread
                 }
@@ -1098,10 +1153,10 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
 
-                // PATCH34: в особом режиме лечим с первой же плохой проверки
+                // PATCH34/64: особый режим и media-zombie (видео нет) — лечим с первой подтверждённой
                 val inSpecialThr = try { prefs.specialWarpMode } catch (_: Throwable) { false }
                 val threshold = if (inSpecialThr) 1 else prefs.healFailThreshold
-                val need = if (force || inSpecialThr) 1 else threshold
+                val need = if (force || inSpecialThr || mediaZombie) 1 else threshold
                 if (serviceFailStreak < need) return@Thread
 
                 // Защита от циклов: не больше 4 лечений за 15 минут
@@ -1171,6 +1226,7 @@ private fun effectiveProtocol(): String {
         try { mobile.Mobile.incidentAdd("HEAL", "level=$level manual=$manual reason=$reason") } catch (_: Throwable) { }
         tunnelUpSince = 0L
         ytFailStreak = 0
+        mediaWeakStreak = 0
         try {
             when (level) {
                 "soft" -> {
