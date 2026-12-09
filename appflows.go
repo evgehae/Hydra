@@ -238,6 +238,52 @@ func flowLabel(k flowKey) string {
 	return fmt.Sprintf("%s:%d%s", ip, k.port, pr)
 }
 
+// MediaPathWeak — «проба TCP ок, а видео нет»: по потокам приложений видно, что YouTube/googlevideo
+// пытались открыться, но данных почти не пришло. Патч 64: автохил смотрит сюда, а не только на SYN-пробы.
+func MediaPathWeak() bool {
+	flowMu.Lock()
+	defer flowMu.Unlock()
+	now := time.Now()
+	ytAttempts, ytBad := 0, 0
+	var ytBytes uint64
+	for k, f := range flowMap {
+		if now.Sub(f.last) > 3*time.Minute {
+			continue
+		}
+		name := strings.ToLower(ipNames[k.ip])
+		isYT := strings.Contains(name, "googlevideo") || strings.Contains(name, "ytimg") ||
+			strings.Contains(name, "youtube") || strings.Contains(name, "ggpht") ||
+			strings.Contains(name, "yt3.") || strings.Contains(name, "yt4.")
+		if !isYT {
+			continue
+		}
+		ytBytes += f.rxB
+		if k.proto == 6 && f.syn >= 2 {
+			ytAttempts++
+			if f.rxB < 2048 && f.synack > 0 {
+				ytBad++ // рукопожатие есть, данных почти нет
+			}
+			if f.syn >= 3 && f.synack == 0 {
+				ytBad++
+			}
+		}
+		if k.proto == 17 && f.udpOut >= 8 && f.udpIn == 0 {
+			ytAttempts++
+			ytBad++
+		}
+	}
+	if ytAttempts < 2 {
+		return false
+	}
+	if ytBad >= 2 {
+		return true
+	}
+	if ytAttempts >= 4 && ytBytes < 8*1024 {
+		return true
+	}
+	return false
+}
+
 // AppFlowReport — текст для отчёта: что приложения открывают и что из этого не отвечает.
 func AppFlowReport() string {
 	flowMu.Lock()
