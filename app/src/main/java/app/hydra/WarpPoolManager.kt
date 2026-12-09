@@ -300,6 +300,16 @@ class WarpPoolManager(
             }
         }
         if (firstOk) entries.firstOrNull { it.id == targetId }?.let { noteType(it.type, true) }
+        // Патч 65: импорт + TG+YT ✔ → ещё раз закрепить параметры в памяти (рабочий принцип)
+        if (okYt && okTg) {
+            entries.firstOrNull { it.id == targetId }?.let { e ->
+                if (e.confText.isNotBlank() && (e.note.contains("импорт") || e.locked)) {
+                    try {
+                        mobile.Mobile.learnFromImportedConf(dir, "wifi:*", e.confText)
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
         save()
         prefs.specialWarpLastStatus = if (okYt) "ok" else "fail"
         if (probeTargetId == null && confirmedFail && !okYt && !isManual()) {
@@ -797,6 +807,23 @@ class WarpPoolManager(
         )
         entries = entries + ne
         if (ne.active) setActive(ne.id, asPrimary = true) else save()
+        // Патч 65: параметры импорта (endpoint, Jc/Jmin/Jmax) → гены и генератор стратегий
+        try {
+            val nk = try {
+                // текущая сеть ядра, иначе wifi:*
+                val st = mobile.Mobile.status().orEmpty()
+                // status не всегда несёт net key — fallback
+                "wifi:*"
+            } catch (_: Throwable) {
+                "wifi:*"
+            }
+            val learned = mobile.Mobile.learnFromImportedConf(dir, nk, raw)
+            if (learned > 0) {
+                android.util.Log.i("Hydra", "import learn: $learned strategies from $endpoint")
+            }
+            // также cell priors-agnostic ключ, чтобы генерация на Wi-Fi видела j4
+            mobile.Mobile.learnFromImportedConf(dir, "wifi:*", raw)
+        } catch (_: Throwable) { }
         return "OK:$name"
     }
 
