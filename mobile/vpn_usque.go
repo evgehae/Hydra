@@ -38,7 +38,10 @@ func StartTunnel(dir string, tunFd int) string {
 			syscall.Close(tunFd)
 		}
 	}()
-	journalOnce.Do(func() { hydra.SetJournalFile(filepath.Join(dir, "journal.log")) })
+	journalOnce.Do(func() {
+		hydra.SetJournalFile(filepath.Join(dir, "journal.log"))
+		hydra.SetIncidentFile(filepath.Join(dir, "incidents.log"))
+	})
 	if vpnEngine != nil {
 		return "уже запущено"
 	}
@@ -317,6 +320,17 @@ func MarkActiveBad(reason string) {
 	if e != nil {
 		e.MarkActiveBad(reason)
 	}
+}
+
+// IncidentSnapshot — снимок ядра для записи в момент сбоя.
+func IncidentSnapshot() string {
+	vpnMu.Lock()
+	e := vpnEngine
+	vpnMu.Unlock()
+	if e == nil {
+		return "ядро не запущено"
+	}
+	return e.Snapshot()
 }
 
 // ServiceCheck проверяет через действующий туннель доступность Telegram и других сервисов.
