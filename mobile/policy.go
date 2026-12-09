@@ -78,6 +78,9 @@ func currentNetKey() string {
 	return netKey
 }
 
+// GetNetKey — текущий ключ сети для Kotlin (wifi:… / cell:… / default).
+func GetNetKey() string { return currentNetKey() }
+
 func currentFallback() bool {
 	polMu.Lock()
 	defer polMu.Unlock()
