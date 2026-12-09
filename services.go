@@ -27,6 +27,9 @@ var serviceNames = []struct{ name, host string }{
 	// Медиа-путь: без него лента/ролики часто серые при «живом» www
 	{"Медиа YouTube (googlevideo)", "redirector.googlevideo.com"},
 	{"Медиа YouTube (ytimg)", "i.ytimg.com"},
+	// Патч 70: Telegram «по-настоящему» — TLS до API/Web, не только SYN к DC
+	{"Telegram API", "api.telegram.org"},
+	{"Telegram Web", "web.telegram.org"},
 	{"WhatsApp", "web.whatsapp.com"},
 	{"Instagram", "www.instagram.com"},
 	{"Discord", "discord.com"},
@@ -94,8 +97,10 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 		if _, oerr := resolveV4(ctx, t.host); oerr != nil {
 			fmt.Fprintf(&b, "  ℹ %s: DNS оператора не отдаёт адрес (%v), через туннель адрес есть: имя блокируется на DNS оператора, внутри VPN это не мешает\n", t.name, oerr)
 		}
-		if strings.Contains(t.host, "googlevideo") || strings.Contains(t.host, "ytimg") {
-			// Патч 39: медиа-хосты проверяем данными (TLS ClientHello → ответ сервера), а не только SYN
+		needTLS := strings.Contains(t.host, "googlevideo") || strings.Contains(t.host, "ytimg") ||
+			strings.Contains(t.host, "telegram.org")
+		if needTLS {
+			// Патч 39/70: YouTube media и Telegram API/Web — TLS с данными, не только SYN
 			rtt, n, perr := d.tlsProbeTo(ctx, tip, t.host, 3500*time.Millisecond)
 			if perr != nil && ctx.Err() == nil {
 				time.Sleep(300 * time.Millisecond)

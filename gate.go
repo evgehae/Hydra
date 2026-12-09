@@ -151,15 +151,26 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 	}
 	// Проверка Telegram — только если включена (на ТВ Telegram нет: там включают проверку YouTube).
 	if e.cfg.ServiceGate {
-		tgOK := false
+		tgDC := false
 		for _, t := range tgTargets {
 			if _, err := dev.tcpProbeTo(actx, net.ParseIP(t.ip).To4(), t.port, 2*time.Second); err == nil {
-				tgOK = true
+				tgDC = true
 				break
 			}
 			if actx.Err() != nil {
 				return
 			}
+		}
+		// Патч 70: TLS до api/web.telegram.org (как media YouTube) — иначе DC✔ при мёртвом клиенте
+		tgPath, pathNote := dev.mediaPathOK(actx, "api.telegram.org", "web.telegram.org")
+		if tgPath {
+			Logf("   Telegram path: %s", pathNote)
+		} else {
+			Logf("   Telegram path fail: %s", pathNote)
+		}
+		tgOK := tgDC && tgPath
+		if tgDC && !tgPath {
+			Logf("✘ Telegram: DC отвечают, API/Web TLS нет — ложный DC✔")
 		}
 		e.cfg.Mem.RecordService(nk, sid, "Telegram", tgOK)
 		if tgOK {
