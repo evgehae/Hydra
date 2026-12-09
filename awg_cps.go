@@ -115,3 +115,44 @@ func AWGPrefix(sig string, jc, jmin, jmax int, i1, i2, i3, i4, i5 string) [][]by
 	out = append(out, WGPrefix(sig, jc, jmin, jmax)...)
 	return out
 }
+
+// GenerateClientI1 — CPS I1 для нового слота «как warp-ru»: QUIC-подобный заголовок + хвост.
+func GenerateClientI1() string {
+	var buf []byte
+	if q := BuildQUICLike(); len(q) > 0 {
+		buf = append(buf, q...)
+	} else {
+		buf = append(buf, 0xc0, 0x00, 0x00, 0x01)
+	}
+	n := 180
+	rb := make([]byte, 1)
+	_, _ = rand.Read(rb)
+	n += int(rb[0]) % 140
+	tail := make([]byte, n)
+	_, _ = rand.Read(tail)
+	buf = append(buf, tail...)
+	return "<b 0x" + hex.EncodeToString(buf) + ">"
+}
+
+// ApplyAmneziaClientProfile — j4 + I1 для WARP (S1=0).
+func ApplyAmneziaClientProfile(a *Account) {
+	if a == nil {
+		return
+	}
+	if a.Jc <= 0 {
+		a.Jc = 4
+	}
+	if a.Jmin <= 0 {
+		a.Jmin = 40
+	}
+	if a.Jmax < a.Jmin {
+		a.Jmax = 70
+	}
+	a.S1, a.S2, a.S3, a.S4 = 0, 0, 0, 0
+	if a.H1 == 0 {
+		a.H1, a.H2, a.H3, a.H4 = 1, 2, 3, 4
+	}
+	if strings.TrimSpace(a.I1) == "" {
+		a.I1 = GenerateClientI1()
+	}
+}
