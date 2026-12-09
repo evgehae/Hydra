@@ -81,7 +81,7 @@ fun systemReport(ctx: Context): String {
             sb.append(" - ").append(n.toString()).append(' ').append(tr.ifEmpty { "?" }).append(" [").append(caps).append("]")
             sb.append(" вниз ").append(c?.linkDownstreamBandwidthKbps ?: 0).append(" кбит/с")
             sb.append(" if=").append(lp?.interfaceName ?: "?")
-            sb.append(" адреса=").append(lp?.linkAddresses?.joinToString(",") { it.address.hostAddress ?: "" } ?: "")
+            sb.append(" адреса=").append(lp?.linkAddresses?.joinToString(",") { a -> val h = a.address.hostAddress ?: ""; if (h.startsWith("fe80")) "fe80::…" else h } ?: "")
             sb.append(" шлюз=").append(lp?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress ?: "")
             sb.append(" DNS=").append(lp?.dnsServers?.joinToString(",") { it.hostAddress ?: "" } ?: "")
             if (Build.VERSION.SDK_INT >= 29) sb.append(" MTU=").append(lp?.mtu ?: 0)
