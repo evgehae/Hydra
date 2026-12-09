@@ -645,16 +645,20 @@ class WarpPoolManager(
 
     // ---------------------------------------------------------------- создание / управление
 
-    /** Патч 55: не больше 20 регистраций новых аккаунтов в сутки — иначе Cloudflare начинает резать регистрацию с этого IP. */
-    private fun regQuotaOk(): Boolean = synchronized(this) {
-        val f = java.io.File(dir, "reg_quota.txt")
-        val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
-        val parts = try { f.readText().trim().split(" ") } catch (_: Throwable) { emptyList() }
-        var n = if (parts.getOrNull(0) == today) parts.getOrNull(1)?.toIntOrNull() ?: 0 else 0
-        if (n >= 20) return@synchronized false
-        n++
-        try { f.writeText("$today $n") } catch (_: Throwable) { }
-        true
+    /**
+     * Патч 58: суточного лимита нет (в патче 55 стоял жёсткий потолок 20 в сутки, он съедался автозаменой слотов
+     * и оставлял пул пустым до завтра). Пауза включается только если Cloudflare сам отвечает «rate_limited»
+     * несколько раз подряд — на 10 минут, а не на сутки. Возвращает, сколько миллисекунд ещё ждать (0 — можно).
+     */
+    private fun regPauseLeftMs(): Long = synchronized(this) {
+        val f = java.io.File(dir, "reg_pause.txt")
+        val until = try { f.readText().trim().toLong() } catch (_: Throwable) { 0L }
+        val left = until - System.currentTimeMillis()
+        if (left > 0L) left else 0L
+    }
+
+    private fun regPauseSet(ms: Long) = synchronized(this) {
+        try { java.io.File(dir, "reg_pause.txt").writeText((System.currentTimeMillis() + ms).toString()) } catch (_: Throwable) { }
     }
 
     /** Создаёт слот с НОВЫМ аккаунтом WARP (регистрация синхронная; при лимите Cloudflare ждёт и повторяет). */
@@ -663,8 +667,9 @@ class WarpPoolManager(
             onProgress("Регистрирую ${typeLabel(type)}…")
             val id = UUID.randomUUID().toString().replace("-", "").take(8)
             val wg = !type.startsWith("masque")
-            if (!regQuotaOk()) {
-                onProgress("Дневной лимит новых аккаунтов (20) исчерпан — продолжу завтра")
+            val pauseMs = regPauseLeftMs()
+            if (pauseMs > 0L) {
+                onProgress("Cloudflare временно ограничил регистрацию — пауза ещё ${pauseMs / 60_000L + 1} мин")
                 return@withContext null
             }
             var rep = account.registerSlotBlocking(id, wg)
@@ -675,6 +680,7 @@ class WarpPoolManager(
                 delay(25_000)
                 rep = account.registerSlotBlocking(id, wg)
             }
+            if (!rep.startsWith("OK") && rep.contains("rate_limited")) regPauseSet(10 * 60_000L)
             if (!rep.startsWith("OK")) {
                 onProgress("Ошибка ${typeLabel(type)}: " + rep.lineSequence().firstOrNull().orEmpty())
                 return@withContext null
