@@ -65,6 +65,11 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 	for _, t := range serviceNames {
 		total++
 		tip, terr := d.resolveA(ctx, t.host, 3*time.Second)
+		if terr != nil && ctx.Err() == nil {
+			// Патч 57: одиночный сбой DNS сразу после подключения не должен выглядеть как «сервис недоступен»
+			time.Sleep(250 * time.Millisecond)
+			tip, terr = d.resolveA(ctx, t.host, 3*time.Second)
+		}
 		if terr != nil {
 			fmt.Fprintf(&b, "  ✘ %s (%s): %v\n", t.name, t.host, terr)
 			continue

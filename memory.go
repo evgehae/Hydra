@@ -358,12 +358,18 @@ func (m *Memory) Rank(net string, all []Strategy) []Strategy {
 			return m.priorLocked(net, s.ID) + m.svcBonusLocked(net, s.ID) + adj
 		}
 		rate := float64(st.OK+1) / float64(st.OK+st.Fail+2)
-		pen := math.Min(st.EWMAms/2500, 0.45) // быстрые стратегии заметно выше медленных (МТС: wg ~190 мс против MASQUE ~450 мс)
+		// Патч 57: штраф за время подключения смягчён (был до 0.45 и уравнивал стабильный путь с нестабильным:
+		// wg/8.6.112.0 0 сбоев ~1.4 с шёл вровень с wg/8.47.69.1 с 5 сбоями ~0.25 с, а тот умирал через 15 с после подключения)
+		pen := math.Min(st.EWMAms/5000, 0.2)
+		flaky := 0.0
+		if st.Fail >= 3 {
+			flaky = float64(st.Fail) / float64(st.OK+st.Fail) * 0.3 // нестабильные стратегии теряют баллы
+		}
 		bonus := 0.0
 		if time.Since(st.LastOK) < 24*time.Hour {
 			bonus = 0.1
 		}
-		return rate - pen + bonus + m.svcBonusLocked(net, s.ID) + adj
+		return rate - pen - flaky + bonus + m.svcBonusLocked(net, s.ID) + adj
 	}
 	// Патч 55: оценка считается один раз на стратегию (раньше — в каждом сравнении сортировки), бандит подключён
 	sc := make(map[string]float64, len(out))
