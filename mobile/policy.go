@@ -316,3 +316,32 @@ func LearnFromImportedConf(dir, nk, conf string) int {
 	_ = mem.Save()
 	return n
 }
+
+// ExportExperience — JSON опыта (без ключей) для «Поделиться опытом».
+func ExportExperience(dir, note string) string {
+	path := filepath.Join(dir, "memory.json")
+	mem, err := hydra.LoadMemory(path)
+	if err != nil || mem == nil {
+		return ""
+	}
+	b, err := hydra.ExportExperience(mem, note)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// ImportExperience — влить JSON опыта. "OK:N" или "ERR:…".
+func ImportExperience(dir, jsonText string) string {
+	path := filepath.Join(dir, "memory.json")
+	mem, err := hydra.LoadMemory(path)
+	if err != nil || mem == nil {
+		return "ERR:нет памяти"
+	}
+	n, err := hydra.MergeExperience(mem, []byte(jsonText))
+	if err != nil {
+		return "ERR:" + err.Error()
+	}
+	_ = mem.Save()
+	return fmt.Sprintf("OK:%d", n)
+}

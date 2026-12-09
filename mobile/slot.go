@@ -76,6 +76,21 @@ func ExportSlotConfig(dir, id string) string {
 	return "# MASQUE-аккаунт WARP\n# id: " + a.ID + "\n# адрес в туннеле: " + stripMask(a.AddrV4) + "\n"
 }
 
+// FinalizeSlotAmnezia — патч 67: после регистрации WG наложить j4+I1, вернуть .conf.
+func FinalizeSlotAmnezia(dir, id string) string {
+	if !slotIDRe.MatchString(id) {
+		return ""
+	}
+	path := slotPath(dir, id)
+	a, err := hydra.LoadAccount(path)
+	if err != nil || a == nil || a.Kind != "wg" {
+		return ""
+	}
+	hydra.ApplyAmneziaClientProfile(a)
+	_ = a.Save(path)
+	return a.WGConfig()
+}
+
 // ImportSlotConfig — сохранить сторонний WireGuard/WARP .conf в слот пула.
 // Пустой ответ — успех; иначе текст ошибки. Патч 63.
 func ImportSlotConfig(dir, id, text string) string {
