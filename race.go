@@ -287,7 +287,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 		go func() {
 			defer func() {
 				if r := recover(); r != nil { // Патч 55: при сбое проверки всё равно отдаём результат, иначе гонка ждёт вечно
-					Logf("⚠ паника проверки %s: %v", a.s.ID, r)
+					Incident("PANIC", "паника проверки %s: %v", a.s.ID, r)
 					res <- verdict{a, false, outcome{reason: "сбой проверки"}}
 				}
 			}()
@@ -403,7 +403,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 		go func() {
 			defer func() {
 				if r := recover(); r != nil { // Патч 55: при сбое проверки всё равно отдаём результат, иначе гонка ждёт вечно
-					Logf("⚠ паника проверки %s: %v", a.s.ID, r)
+					Incident("PANIC", "паника проверки %s: %v", a.s.ID, r)
 					res <- verdict{a, false, outcome{reason: "сбой проверки"}}
 				}
 			}()
@@ -439,6 +439,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 			go e.serviceGate(ctx, nk, p, gateCh)
 		}
 		Logf("⚡ резерв принял нагрузку без разрыва: %s → %s (%s)", old.s.ID, p.s.ID, reason)
+		Incident("FAILOVER", "%s → %s (%s)", old.s.ID, p.s.ID, reason)
 		if planned {
 			e.mu.Lock()
 			e.nRotate++

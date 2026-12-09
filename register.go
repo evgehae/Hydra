@@ -394,7 +394,7 @@ func (r *Registrar) raceOnce(ctx context.Context) (*Account, error) {
 		go func() {
 			defer func() {
 				if x := recover(); x != nil { // Патч 55: при сбое маршрута отдаём ошибку, иначе регистрация висит
-					Logf("⚠ паника регистрации (%s): %v", rt.name, x)
+					Incident("PANIC", "паника регистрации (%s): %v", rt.name, x)
 					ch <- regRes{nil, fmt.Errorf("сбой маршрута: %v", x), rt.name}
 				}
 			}()

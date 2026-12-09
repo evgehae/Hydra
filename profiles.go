@@ -534,6 +534,7 @@ func (e *Engine) markActiveDead(st Status, total int) {
 	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
 	e.cfg.Mem.Record(nk, st.Strategy, false, 0)
 	Logf("☠ через %s сервисы не доходят (0 из %d) — отодвигаю эту стратегию в конец очереди на 4 минуты", st.Strategy, total)
+	Incident("PENALTY", "стратегия %s (дц %s) отодвинута на 4 мин: проверка сервисов 0 из %d | %s", st.Strategy, st.Colo, total, e.Snapshot())
 }
 
 // MarkActiveBad (патч 45): приложения не получают ответов, хотя проверки ядра зелёные (проба идёт мимо TUN).
@@ -547,6 +548,7 @@ func (e *Engine) MarkActiveBad(reason string) {
 	e.cfg.Mem.MarkDead(nk, st.Strategy, 4*time.Minute)
 	e.cfg.Mem.Record(nk, st.Strategy, false, 0)
 	Logf("☠ %s: приложения не получают ответов через %s — отодвигаю стратегию на 4 минуты", reason, st.Strategy)
+	Incident("PENALTY", "стратегия %s отодвинута на 4 мин: %s | %s", st.Strategy, reason, e.Snapshot())
 }
 
 // SkipCurrent (патч 50): «сменить стратегию вручную» — текущая на 4 минуты в конец очереди (без штрафа в статистике)

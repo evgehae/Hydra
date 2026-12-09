@@ -48,6 +48,23 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 	if d == nil || st.State != "up" {
 		return "туннель сейчас не подключён: проверять нечего\n"
 	}
+	// Патч 60: проверки не должны идти параллельно (кнопка в «Диагностике» + фоновая) — они делят очередь проб на 16 мест
+	if !e.svcMu.TryLock() {
+		return "проверка сервисов уже выполняется — повтори через несколько секунд\n"
+	}
+	defer e.svcMu.Unlock()
+	// и не должны жить дольше туннеля: после STOP/START старая проверка гоняла пробы в мёртвую карту, получала «0 из 13»
+	// и штрафовала хорошую стратегию на 4 минуты — из-за этого после перезапусков выбирались худшие пути
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-d.done:
+			cancel()
+		case <-cctx.Done():
+		}
+	}()
+	ctx = cctx
 	var b strings.Builder
 	fmt.Fprintf(&b, "Через туннель %s (дата-центр %s):\n", st.Strategy, st.Colo)
 	okN, total := 0, 0
@@ -101,8 +118,16 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 		}
 	}
 	fmt.Fprintf(&b, "Доступно %d из %d.\n", okN, total)
+	cur, _ := e.active.Load().(*attemptDev)
+	valid := cctx.Err() == nil && cur == d && e.Status().Strategy == st.Strategy &&
+		!strings.Contains(b.String(), "очередь проб переполнена")
 	if total >= 8 && okN == 0 {
-		e.markActiveDead(st, total)
+		if valid {
+			e.markActiveDead(st, total)
+		} else {
+			b.WriteString("  ℹ проверка прервана (туннель сменился или очередь проб) — результат не учитываю, стратегию не штрафую\n")
+			Incident("CHECK_ABORTED", "проверка сервисов прервана (0 из %d): стратегия %s, туннель сменился/закрыт или очередь проб переполнена — штраф НЕ поставлен", total, st.Strategy)
+		}
 	}
 	return b.String()
 }

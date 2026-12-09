@@ -103,6 +103,7 @@ type Engine struct {
 	lastFailAt                 time.Time
 	probesTotal, probesLost    int
 	active                     atomic.Value // *attemptDev: карта, через которую сейчас идёт трафик
+	svcMu                      sync.Mutex   // Патч 60: одна проверка сервисов за раз (две сразу переполняли очередь проб)
 	testFail                   chan struct{}
 	tried                      map[string]time.Time // когда стратегию последний раз пробовали
 	inOutage, outageLogged     bool
@@ -671,6 +672,7 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 					e.blame(nk, s.ID)
 					e.emit("degraded", s.ID, "туннель перестал отвечать")
 					Logf("✘ туннель перестал отвечать — меняю стратегию")
+					Incident("TUNNEL_DEAD", "туннель перестал отвечать: %s | %s", s.ID, e.Snapshot())
 					return outcome{wasUp: true, reason: "туннель перестал отвечать"}
 				}
 				continue
