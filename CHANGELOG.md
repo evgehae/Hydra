@@ -1,5 +1,13 @@
 # Журнал изменений
 
+## Патч 66 — полноценный клиентский AmneziaWG (I1–I5 + Jc) для WARP
+Сервер Cloudflare — обычный WireGuard: S1–S4/H на клиенте нельзя менять (сломает handshake).
+Стабильность рабочих .conf — за счёт **I1 (CPS) + Jc** до handshake.
+- **`awg_cps.go`**: CPS (`<b 0x…>`, `<r N>`, `<t>`), цепочка I1–I5.
+- **`AWGPrefix`**: I-пакеты → сигнатура → junk Jc; в `wg_runner` перед каждым handshake.
+- **Account / ParseWGConfig**: поля I1–I5; импорт MAX сохраняет I1 целиком.
+- S1–S4 хранятся для своих AWG-серверов; на WARP к формату пакета не применяются.
+
 ## Патч 65 — обучение на сторонних рабочих AmneziaWG
 Импортированные конфиги (MAX и др.), где открываются TG+YT, учат генератор:
 - **`LearnFromImportedConf`**: из .conf — Endpoint, Jc/Jmin/Jmax → гены, generated, зал славы (4 пролога).

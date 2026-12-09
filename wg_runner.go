@@ -250,12 +250,35 @@ func NewWGPoolRunner(p *WGPool) (Runner, error) {
 		sig := s.Params["sig"]
 		jc := atoiDefault(s.Params["jc"], 0)
 		jmin, jmax := atoiDefault(s.Params["jmin"], 40), atoiDefault(s.Params["jmax"], 70)
+		// Патч 66: параметры AmneziaWG с аккаунта (импорт), если стратегия их не задала
+		if jc == 0 && acc.Jc > 0 {
+			jc, jmin, jmax = acc.Jc, acc.Jmin, acc.Jmax
+			if jmin <= 0 {
+				jmin = 40
+			}
+			if jmax < jmin {
+				jmax = 70
+			}
+		}
 		if sig == "" && s.Params["jc"] != "" { // Патч 55: свой junk из настроек — только для стратегий без пролога (j4, свой конфиг), остальные остаются разными
 			jc, jmin, jmax = applyUserJunk(jc, jmin, jmax)
 		}
-		if sig != "" || jc > 0 {
-			fk.PerInit = func() [][]byte { return WGPrefix(sig, jc, jmin, jmax) }
-			Logf("   пролог перед рукопожатием: сигнатура %q + мусор %d × %d–%d байт", sig, jc, jmin, jmax)
+		i1, i2, i3, i4, i5 := acc.I1, acc.I2, acc.I3, acc.I4, acc.I5
+		if s.Params["i1"] != "" {
+			i1 = s.Params["i1"]
+		}
+		hasAWG := i1 != "" || i2 != "" || i3 != "" || i4 != "" || i5 != "" || jc > 0 || sig != ""
+		if hasAWG {
+			fk.PerInit = func() [][]byte {
+				return AWGPrefix(sig, jc, jmin, jmax, i1, i2, i3, i4, i5)
+			}
+			nI := 0
+			for _, x := range []string{i1, i2, i3, i4, i5} {
+				if strings.TrimSpace(x) != "" {
+					nI++
+				}
+			}
+			Logf("   AWG-пролог: I-пакеты=%d, сигнатура %q, junk %d × %d–%d байт", nI, sig, jc, jmin, jmax)
 		}
 		if s.Params["rsv"] == "1" {
 			rb, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(acc.ClientID))

@@ -121,7 +121,7 @@ func (a *Account) WGConfig() string {
 	sb.WriteString("[Interface]\n")
 	fmt.Fprintf(&sb, "PrivateKey = %s\n", a.PrivateKey)
 	fmt.Fprintf(&sb, "Address = %s\nDNS = 1.1.1.1, 1.0.0.1\nMTU = 1280\n", strings.Join(addrs, ", "))
-	if a.Jc > 0 || a.S1 > 0 || a.H1 > 0 {
+	if a.Jc > 0 || a.S1 > 0 || a.H1 > 0 || a.I1 != "" {
 		s1, s2, s3, s4 := a.S1, a.S2, a.S3, a.S4
 		h1, h2, h3, h4 := a.H1, a.H2, a.H3, a.H4
 		if h1 == 0 {
@@ -139,15 +139,31 @@ func (a *Account) WGConfig() string {
 		fmt.Fprintf(&sb, "Jc = %d\nJmin = %d\nJmax = %d\n", a.Jc, a.Jmin, a.Jmax)
 		fmt.Fprintf(&sb, "S1 = %d\nS2 = %d\nS3 = %d\nS4 = %d\n", s1, s2, s3, s4)
 		fmt.Fprintf(&sb, "H1 = %d\nH2 = %d\nH3 = %d\nH4 = %d\n", h1, h2, h3, h4)
+		if a.I1 != "" {
+			fmt.Fprintf(&sb, "I1 = %s\n", a.I1)
+		}
+		if a.I2 != "" {
+			fmt.Fprintf(&sb, "I2 = %s\n", a.I2)
+		}
+		if a.I3 != "" {
+			fmt.Fprintf(&sb, "I3 = %s\n", a.I3)
+		}
+		if a.I4 != "" {
+			fmt.Fprintf(&sb, "I4 = %s\n", a.I4)
+		}
+		if a.I5 != "" {
+			fmt.Fprintf(&sb, "I5 = %s\n", a.I5)
+		}
 	}
 	sb.WriteString("\n[Peer]\n")
 	fmt.Fprintf(&sb, "PublicKey = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = %s\nPersistentKeepalive = 25\n", a.PeerPublicKey, a.EndpointV4)
 	return sb.String()
 }
 
-// ParseWGConfig разбирает .conf (WireGuard или AmneziaWG). Из обфускации
-// AmneziaWG поддерживаются «мусорные» пакеты Jc/Jmin/Jmax; изменение формата
-// пакетов (S1/S2/H1–H4) сохраняются в аккаунте и .conf; runtime wireguard-go пока использует Jc/Jmin/Jmax.
+// ParseWGConfig разбирает .conf (WireGuard или AmneziaWG).
+// Патч 66: I1–I5 (CPS) сохраняются и уходят в UDP-пролог перед handshake;
+// Jc/Jmin/Jmax — junk; S1–S4/H1–H4 пишутся в аккаунт (для своих AWG-серверов),
+// на WARP (Cloudflare) при S1≠0 handshake ломается — в раннере для CF S1 игнорируется.
 func ParseWGConfig(text string) (*Account, error) {
 	acc := &Account{Kind: "wg", Custom: true, ID: "custom"}
 	section := ""
@@ -208,6 +224,16 @@ func ParseWGConfig(text string) (*Account, error) {
 				acc.H3, _ = strconv.Atoi(v)
 			case "h4":
 				acc.H4, _ = strconv.Atoi(v)
+			case "i1":
+				acc.I1 = v
+			case "i2":
+				acc.I2 = v
+			case "i3":
+				acc.I3 = v
+			case "i4":
+				acc.I4 = v
+			case "i5":
+				acc.I5 = v
 			}
 		case "peer":
 			switch k {

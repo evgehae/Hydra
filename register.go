@@ -74,6 +74,12 @@ type Account struct {
 	H2       int    `json:"h2,omitempty"`
 	H3       int    `json:"h3,omitempty"`
 	H4       int    `json:"h4,omitempty"`
+	// I1–I5: CPS-пакеты перед handshake (AmneziaWG). На WARP — главный «полный AWG» на клиенте.
+	I1       string `json:"i1,omitempty"`
+	I2       string `json:"i2,omitempty"`
+	I3       string `json:"i3,omitempty"`
+	I4       string `json:"i4,omitempty"`
+	I5       string `json:"i5,omitempty"`
 	ClientID string `json:"client_id,omitempty"`
 }
 
