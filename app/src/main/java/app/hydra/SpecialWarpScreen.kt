@@ -393,6 +393,29 @@ fun SpecialWarpScreen(
                         )
                         if (e.active) {
                             Text("активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
+                            Spacer(Modifier.size(4.dp))
+                        }
+                        // Патч 68: «Удалить» сразу на карточке справа
+                        TextButton(
+                            onClick = {
+                                if (e.locked) {
+                                    status = "Сначала сними «Не удалять» у ${e.name}"
+                                } else if (e.active) {
+                                    status = "Нельзя удалить активный — сначала другой слот"
+                                } else {
+                                    pool.remove(e.id)
+                                    refresh()
+                                    status = "Удалён ${e.name}"
+                                }
+                            },
+                            enabled = !e.locked && !e.active,
+                        ) {
+                            Text(
+                                "Удалить",
+                                color = if (!e.locked && !e.active) Color(0xFFF44336)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                            )
                         }
                     }
                     // Патч 63: ползунок слева у подписи «Не удалять» (раньше справа — непонятно, что делает)
