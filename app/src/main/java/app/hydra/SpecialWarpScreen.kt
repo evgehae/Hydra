@@ -70,10 +70,86 @@ fun SpecialWarpScreen(
     var editSpec by remember { mutableStateOf("") }
     var editEndpoint by remember { mutableStateOf("") }
     var editError by remember { mutableStateOf("") }
+    var showImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf("") }
 
     fun refresh() {
         pool.load()
         entries = pool.pool
+    }
+
+    fun doImport(raw: String) {
+        val r = pool.importFromConfig(raw)
+        if (r.startsWith("OK:")) {
+            status = "Импортирован ${r.removePrefix("OK:")} (под замком «Не удалять»)"
+            showImport = false
+            importText = ""
+            importError = ""
+            refresh()
+        } else {
+            importError = r.removePrefix("ERR:")
+        }
+    }
+
+    val importFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            doImport(text)
+        } catch (t: Throwable) {
+            importError = t.message ?: "не удалось прочитать файл"
+        }
+    }
+
+    // Патч 63: встроенный QR-сканер (zxing-android-embedded)
+    val qrScan = androidx.activity.compose.rememberLauncherForActivityResult(
+        com.journeyapps.barcodescanner.ScanContract()
+    ) { result ->
+        val contents = result.contents
+        if (contents.isNullOrBlank()) {
+            if (result.originalIntent == null) {
+                // пользователь отменил — молча
+            } else {
+                importError = "QR пуст или не распознан"
+            }
+            return@rememberLauncherForActivityResult
+        }
+        importText = contents
+        doImport(contents)
+    }
+    val camPerm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val opts = com.journeyapps.barcodescanner.ScanOptions()
+                .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                .setPrompt("Наведи камеру на QR с конфигом WireGuard / WARP")
+                .setBeepEnabled(false)
+                .setOrientationLocked(true)
+                .setBarcodeImageEnabled(false)
+            qrScan.launch(opts)
+        } else {
+            importError = "Нет доступа к камере — разреши в настройках или вставь текст / файл"
+            showImport = true
+        }
+    }
+    fun launchQr() {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, android.Manifest.permission.CAMERA
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (ok) {
+            val opts = com.journeyapps.barcodescanner.ScanOptions()
+                .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                .setPrompt("Наведи камеру на QR с конфигом WireGuard / WARP")
+                .setBeepEnabled(false)
+                .setOrientationLocked(true)
+            qrScan.launch(opts)
+        } else {
+            camPerm.launch(android.Manifest.permission.CAMERA)
+        }
     }
 
     // живой монитор: обновлять список раз в 5 с
@@ -253,6 +329,19 @@ fun SpecialWarpScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        // Патч 63: импорт сторонних конфигов (файл / буфер / вставка текста; QR → скопировать текст)
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { showImport = true },
+            enabled = enabled && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Импорт конфига (файл / буфер / QR)") }
+        Text(
+            "Свой .conf из AmneziaWG, WireGuard или QR-кода: слот под замком «Не удалять», можно проверить TG/YT и учиться на рабочих.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         if (status.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(status, style = MaterialTheme.typography.bodySmall)
@@ -306,23 +395,23 @@ fun SpecialWarpScreen(
                             Text("активный", color = Color(0xFF4CAF50), fontSize = 12.sp)
                         }
                     }
-                    // Ползунок вместо замка: слот не удаляется автоочисткой
+                    // Патч 63: ползунок слева у подписи «Не удалять» (раньше справа — непонятно, что делает)
                     Row(
                         Modifier.fillMaxWidth().padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "Не удалять",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
                         Switch(
                             checked = e.locked,
                             onCheckedChange = { on ->
                                 pool.setLocked(e.id, on)
                                 refresh()
                             },
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            "Не удалять",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Text(
@@ -503,6 +592,70 @@ fun SpecialWarpScreen(
                 }) { Text("Сохранить") }
             },
             dismissButton = { TextButton(onClick = { editId = null }) { Text("Отмена") } },
+        )
+    }
+
+    // Патч 63: диалог импорта .conf
+    if (showImport) {
+        AlertDialog(
+            onDismissRequest = { showImport = false },
+            title = { Text("Импорт конфига") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Вставь WireGuard/WARP .conf (AmneziaWG, официальный WG, текст из QR). " +
+                            "Слот появится в пуле с включённым «Не удалять».",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it; importError = "" },
+                        label = { Text("Текст конфигурации") },
+                        minLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (importError.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(importError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            try {
+                                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val t = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                                if (t.isBlank()) importError = "Буфер обмена пуст"
+                                else {
+                                    importText = t
+                                    doImport(t)
+                                }
+                            } catch (t: Throwable) {
+                                importError = t.message ?: "буфер недоступен"
+                            }
+                        }) { Text("Из буфера") }
+                        OutlinedButton(onClick = {
+                            importFile.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
+                        }) { Text("Из файла") }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = { launchQr() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Сканировать QR") }
+                    Text(
+                        "Камера откроется в приложении. Если в QR не весь .conf — вставь текст вручную или из файла.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { doImport(importText) }) { Text("Импортировать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImport = false; importError = "" }) { Text("Отмена") }
+            },
         )
     }
 }

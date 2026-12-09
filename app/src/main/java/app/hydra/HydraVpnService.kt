@@ -1033,6 +1033,14 @@ private fun effectiveProtocol(): String {
                 }
                 // подтверждённый сбой: два подряд проверки, не в прогреве
                 val ytDead = ytBadNow && !warm && ytFailStreak >= 2
+                // Патч 63: статус TG/YT на главный экран (обычный и особый режим)
+                if (!warm) {
+                    try {
+                        prefs.lastSvcTg = if (tgDead) "0" else "1"
+                        prefs.lastSvcYt = if (ytBadNow) "0" else "1"
+                        prefs.lastSvcAt = tnow
+                    } catch (_: Throwable) { }
+                }
                 val inSpecial = try { prefs.specialWarpMode } catch (_: Throwable) { false }
                 val ytGateOn = try { prefs.ytGate } catch (_: Throwable) { true }
                 // Особый режим и «Проверка YouTube»: критичен подтверждённый сбой YouTube. Иначе — старые правила.

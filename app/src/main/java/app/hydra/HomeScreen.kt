@@ -249,49 +249,104 @@ fun HomeScreen(
             Text("Сменить конфиг", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
 
-        // PATCH35: статус особого подключения
-        if (prefs.specialWarpMode) {
+        // Патч 63: статус TG/YT — и в особом, и в обычном режиме (раньше в особом только YouTube, в обычном — пусто)
+        run {
             Spacer(Modifier.height(14.dp))
-            val pool = warpPool
-            if (pool != null) {
-                try { pool.load() } catch (_: Throwable) {}
+            val svcAgeMin = if (prefs.lastSvcAt > 0L)
+                ((System.currentTimeMillis() - prefs.lastSvcAt) / 60_000L).coerceAtLeast(0)
+            else -1L
+            val tgMark = when (prefs.lastSvcTg) {
+                "1" -> "TG ✔"; "0" -> "TG ✘"; else -> "TG ·"
             }
-            val active = pool?.active
-            val healthy = active?.let { it.okYt } == true
-            val pending = active != null && active.successes == 0 && active.fails == 0
-            val dotColor = when {
-                !up -> Color(0xFF9E9E9E)
-                healthy -> Color(0xFF4CAF50)
-                pending -> Color(0xFFFFC107)
-                else -> Color(0xFFF44336)
+            val ytMark = when (prefs.lastSvcYt) {
+                "1" -> "YT ✔"; "0" -> "YT ✘"; else -> "YT ·"
             }
-            val line = when {
-                active == null -> "Особое подключение · пул пуст"
-                healthy -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · YouTube ок"
-                pending -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · ожидает проверки"
-                else -> "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · YouTube нет"
-            }
-            Row(
-                Modifier
-                    .clickable { onSpecialWarp() }
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
+            if (prefs.specialWarpMode) {
+                val pool = warpPool
+                if (pool != null) {
+                    try { pool.load() } catch (_: Throwable) {}
+                }
+                val active = pool?.active
+                val tgOk = active?.okTg == true || prefs.lastSvcTg == "1"
+                val ytOk = active?.okYt == true || prefs.lastSvcYt == "1"
+                val pending = active != null && active.successes == 0 && active.fails == 0
+                val healthy = ytOk && (active == null || active.okTg || prefs.lastSvcTg != "0")
+                val dotColor = when {
+                    !up -> Color(0xFF9E9E9E)
+                    pending && prefs.lastSvcAt == 0L -> Color(0xFFFFC107)
+                    ytOk && tgOk -> Color(0xFF4CAF50)
+                    ytOk || tgOk -> Color(0xFFFFC107)
+                    else -> Color(0xFFF44336)
+                }
+                val svcBits = buildString {
+                    append(if (tgOk) "TG ✔" else if (pending && prefs.lastSvcTg.isEmpty()) "TG ·" else "TG ✘")
+                    append(" · ")
+                    append(if (ytOk) "YT ✔" else if (pending && prefs.lastSvcYt.isEmpty()) "YT ·" else "YT ✘")
+                }
+                val line = when {
+                    active == null -> "Особое · пул пуст"
+                    pending && prefs.lastSvcAt == 0L ->
+                        "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · ожидает проверки"
+                    else ->
+                        "Особое · ${active.name} · ${WarpPoolManager.typeLabel(active.type)} · $svcBits"
+                }
+                Row(
                     Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    line,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = dotColor,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Medium,
-                )
+                        .clickable { onSpecialWarp() }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = dotColor,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            } else if (up) {
+                // обычный режим: показывать результат последней проверки сервисов
+                val known = prefs.lastSvcTg.isNotEmpty() || prefs.lastSvcYt.isNotEmpty()
+                val dotColor = when {
+                    !known -> Color(0xFF9E9E9E)
+                    prefs.lastSvcTg == "1" && prefs.lastSvcYt == "1" -> Color(0xFF4CAF50)
+                    prefs.lastSvcTg == "0" && prefs.lastSvcYt == "0" -> Color(0xFFF44336)
+                    else -> Color(0xFFFFC107)
+                }
+                val line = if (!known) {
+                    "Сервисы · ожидает проверки"
+                } else {
+                    val age = if (svcAgeMin >= 0) " · $svcAgeMin мин назад" else ""
+                    "Сервисы · $tgMark · $ytMark$age"
+                }
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = dotColor,
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
 

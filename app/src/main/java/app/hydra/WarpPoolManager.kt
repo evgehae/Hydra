@@ -763,6 +763,44 @@ class WarpPoolManager(
     }
 
     /**
+     * Патч 63: импорт стороннего WireGuard/WARP .conf в пул (буфер, файл, QR→текст).
+     * Слот сразу под замком («Не удалять»), чтобы автоочистка не снесла чужой ключ.
+     * @return "OK:WARP-N" или "ERR:…"
+     */
+    @Synchronized
+    fun importFromConfig(text: String): String {
+        val raw = text.trim()
+        if (raw.isEmpty()) return "ERR:пустой текст"
+        if (!raw.contains("[Interface]", ignoreCase = true) && !raw.contains("PrivateKey", ignoreCase = true)) {
+            return "ERR:нужен WireGuard/WARP .conf ([Interface] + PrivateKey)"
+        }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "").take(8)
+        val err = try {
+            mobile.Mobile.importSlotConfig(dir, id, raw)
+        } catch (t: Throwable) {
+            t.message ?: "error"
+        }
+        if (!err.isNullOrEmpty()) return "ERR:$err"
+        val endpoint = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.getOrNull(1).orEmpty()
+        val name = nextName()
+        val ne = Entry(
+            id = id,
+            type = "wg",
+            name = name,
+            endpoint = endpoint,
+            active = entries.isEmpty(),
+            note = "импорт (сторонний)",
+            confText = raw,
+            locked = true,
+            customSpec = "",
+        )
+        entries = entries + ne
+        if (ne.active) setActive(ne.id, asPrimary = true) else save()
+        return "OK:$name"
+    }
+
+    /**
      * Патч 50: правка слота. Менять можно имя, тип (только в пределах того же вида: WireGuard-типы между собой,
      * MASQUE между собой; вид задаётся аккаунтом при создании) и свою маску стратегий (wg:j4,h3 / h3:* / h2:*).
      * @return текст ошибки или пустая строка.

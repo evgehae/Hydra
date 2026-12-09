@@ -362,8 +362,16 @@ class Prefs(ctx: Context) {
         get() = sp.getString("special_warp_last_status", "") ?: ""
         set(v) { sp.edit().putString("special_warp_last_status", v).apply() }
 
-
-
+    /** Патч 63: последний статус TG/YT на главном (обычный и особый режим). "1"/"0"/"" */
+    var lastSvcTg: String
+        get() = sp.getString("last_svc_tg", "") ?: ""
+        set(v) { sp.edit().putString("last_svc_tg", v).apply() }
+    var lastSvcYt: String
+        get() = sp.getString("last_svc_yt", "") ?: ""
+        set(v) { sp.edit().putString("last_svc_yt", v).apply() }
+    var lastSvcAt: Long
+        get() = sp.getLong("last_svc_at", 0L)
+        set(v) { sp.edit().putLong("last_svc_at", v).apply() }
 
     /** Однократная миграция: прежнее умолчание «DME,LED,SVX,…» заменяется на «DME». */
     fun migrate() {
