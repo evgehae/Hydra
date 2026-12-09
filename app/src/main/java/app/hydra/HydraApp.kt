@@ -13,6 +13,7 @@ import java.io.StringWriter
 class HydraApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        try { mobile.Mobile.incidentInit(filesDir.absolutePath) } catch (_: Throwable) { }
         // умное обслуживание: списки, приоритеты операторов, автопоиск обхода ИИ — сразу при запуске приложения
         Thread {
             try {
@@ -33,6 +34,7 @@ class HydraApp : Application() {
                     ", ABI " + android.os.Build.SUPPORTED_ABIS.joinToString(",") + "\n\n" + sw.toString()
                 File(filesDir, "last_crash.txt").writeText(text)
                 getExternalFilesDir(null)?.let { File(it, "hydra_crash.txt").writeText(text) }
+                try { mobile.Mobile.incidentAdd("CRASH", text.take(1500).replace("\n", " ⏎ ")) } catch (_: Throwable) { }
             } catch (x: Throwable) {
             }
             old?.uncaughtException(t, e)

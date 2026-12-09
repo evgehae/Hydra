@@ -96,6 +96,7 @@ class HydraVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         jlog("служба: команда " + (intent?.action ?: "перезапуск системой / запуск"))
+        try { mobile.Mobile.incidentAdd("CMD", (intent?.action ?: "перезапуск системой / запуск").removePrefix("app.hydra.action.")) } catch (_: Throwable) { }
         if (intent?.action == ACTION_STOP) {
             val src = intent.getStringExtra("src") ?: "неизвестно (система/другое приложение)"
             // «👤» — это действие человека или самой Гидры, а не сбой: в отчёте такие остановки не считаются поломкой
@@ -953,6 +954,11 @@ private fun effectiveProtocol(): String {
         Thread {
             try {
                 val raw = mobile.Mobile.serviceCheck()
+                // Патч 60: прерванная/параллельная проверка — не вердикт о сервисах
+                if (raw.contains("уже выполняется") || raw.contains("проверка прервана") || raw.contains("очередь проб переполнена")) {
+                    jlog("HEALTH_CHECK: проверка прервана (туннель сменился или идёт другая) — результат не учитываю")
+                    return@Thread
+                }
                 // Telegram считается доступным, если ответил хотя бы один его дата-центр (DC2/DC4 часто молчат при живых DC1/3/5)
                 val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram") }
                 var tgDropped = 0
@@ -970,7 +976,11 @@ private fun effectiveProtocol(): String {
                 val tnow = System.currentTimeMillis()
                 if (sig != lastHealthSig || tnow - lastHealthLogAt > 10 * 60_000L) {
                     lastHealthSig = sig; lastHealthLogAt = tnow
-                    if (hasFail) jlog("HEALTH_CHECK_FAILED: " + sum + "  ✘ " + failedNames.joinToString(", "))
+                    if (hasFail) {
+                        jlog("HEALTH_CHECK_FAILED: " + sum + "  ✘ " + failedNames.joinToString(", "))
+                        // Патч 61: снимок ядра в момент сбоя — чтобы в отчёте была картина, а не только «✘»
+                        try { mobile.Mobile.incidentAdd("HEALTH_FAIL", sum + " ✘ " + failedNames.joinToString(", ") + " | " + mobile.Mobile.incidentSnapshot()) } catch (_: Throwable) { }
+                    }
                     else jlog("HEALTH_CHECK_OK: " + sum)
                 }
 
@@ -1065,6 +1075,7 @@ private fun effectiveProtocol(): String {
 
                 serviceFailStreak++
                 jlog("TUNNEL_DEGRADED streak=$serviceFailStreak ok=$okCount/$total deadDns=$deadDns deadBase=$deadBase")
+                try { mobile.Mobile.incidentAdd("DEGRADED", "streak=$serviceFailStreak ok=$okCount/$total deadDns=$deadDns deadBase=$deadBase | " + mobile.Mobile.incidentSnapshot()) } catch (_: Throwable) { }
 
                 if (!prefs.autoHeal) {
                     jlog("TUNNEL_DEGRADED auto_heal=off — только журнал, лечение не запускаю")
@@ -1140,6 +1151,7 @@ private fun effectiveProtocol(): String {
             healBusyUntil = nowH + 8_000L
         }
         jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
+        try { mobile.Mobile.incidentAdd("HEAL", "level=$level manual=$manual reason=$reason") } catch (_: Throwable) { }
         tunnelUpSince = 0L
         ytFailStreak = 0
         try {

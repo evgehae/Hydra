@@ -147,6 +147,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     sb.append("core: ").append(try { mobile.Mobile.version() } catch (t: Throwable) { "n/a" }).append('\n')
     sb.append(try { buildDoctor(ctx, prefs, vpn, checks) } catch (t: Throwable) { "\n=== ДИАГНОЗ: сбой разбора (" + t + ") ===\n" })
     sb.append(try { quickFindings(ctx, prefs) } catch (t: Throwable) { "" })
+    sb.append(try { incidentSection() } catch (t: Throwable) { "\n=== ИНЦИДЕНТЫ: сбой разбора (" + t + ") ===\n" })
     sb.append("\n--- состояние ---\n")
     sb.append("state: ").append(vpn.state).append(", strategy: ").append(vpn.strategy).append(", colo: ").append(vpn.colo)
         .append(", rtt: ").append(vpn.rttMs).append(" ms, rx/tx: ").append(fmtBytes(vpn.rxBytes)).append(" / ").append(fmtBytes(vpn.txBytes)).append('\n')
