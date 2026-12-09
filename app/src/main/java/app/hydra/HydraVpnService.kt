@@ -1044,9 +1044,18 @@ private fun effectiveProtocol(): String {
                     jlog("YT_CHECK: проверка прервана (context canceled) — результат не учитываю")
                     return@Thread
                 }
-                // Патч 62: Telegram «мёртв» только если нет ни одного ✔ DC (частичный fail DC2/DC4 — норма)
-                val tgDead = resLines.any { it.startsWith("✘ Telegram") } &&
+                // Патч 62/70: Telegram мёртв без ✔ DC ИЛИ без TLS API/Web (DC✔ без path — ложь, как YT без видео)
+                val tgPathOk = resLines.any {
+                    it.startsWith("✔ Telegram API") || it.startsWith("✔ Telegram Web") ||
+                        (it.startsWith("✔") && (it.contains("api.telegram.org") || it.contains("web.telegram.org")))
+                }
+                val tgPathChecked = resLines.any {
+                    it.contains("Telegram API") || it.contains("Telegram Web") ||
+                        it.contains("api.telegram.org") || it.contains("web.telegram.org")
+                }
+                val tgDcOnlyDead = resLines.any { it.startsWith("✘ Telegram") } &&
                     resLines.none { it.startsWith("✔ Telegram") }
+                val tgDead = tgDcOnlyDead || (tgPathChecked && !tgPathOk)
                 val wwwBad = resLines.any { it.startsWith("✘ YouTube") && !it.contains("Медиа") }
                 val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
                 val imgBad = resLines.any { it.startsWith("✘ Медиа YouTube (ytimg)") }
