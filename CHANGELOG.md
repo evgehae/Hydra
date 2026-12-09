@@ -1,24 +1,35 @@
-# Журнал изменений
+# Журнал изменений Hydra
+
+Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
+
+## Патч 70 — Telegram «как YouTube media» (реальная проверка)
+DC TCP больше не считается «TG ок». Нужен **TLS** до `api.telegram.org` / `web.telegram.org`.
+- `services.go`: хосты Telegram API/Web с TLS-пробой (как googlevideo/ytimg).
+- `gate.go`: ServiceGate — tgOK только если DC **и** path TLS; иначе «ложный DC✔».
+- `HydraVpnService`: `tgDead` если path проверен и мёртв, даже при ✔ DC.
+
+## Патч 69 — TG✘ при YT✔ в особом режиме (HEL)
+В особом режиме критичен был только YouTube → залипание на HEL с живым YT и мёртвым TG.
+- При `tgGate`: TG мёртв → critical, смена слота и/или soft heal, даже если YouTube ок.
+
+## Патч 68 — кнопка «Удалить» на карточке слота
+В особом режиме справа на каждой карточке; неактивна для активного слота и «Не удалять».
 
 ## Патч 67 — «Создать ещё» как warp-ru + обмен опытом
 - **Создать ещё (WG):** после регистрации — j4 + сгенерированный **I1**, .conf в слоте.
 - **Скачать .conf** из «Подробно» слота.
 - **Диагностика:** «Поделиться опытом» / «Влить опыт» — JSON без ключей (стратегии, гены, endpoints).
+- `experience.go`, `FinalizeSlotAmnezia`, `GenerateClientI1`.
 
-## Патч 66 — полноценный клиентский AmneziaWG (I1–I5 + Jc) для WARP
-Сервер Cloudflare — обычный WireGuard: S1–S4/H на клиенте нельзя менять (сломает handshake).
-Стабильность рабочих .conf — за счёт **I1 (CPS) + Jc** до handshake.
-- **`awg_cps.go`**: CPS (`<b 0x…>`, `<r N>`, `<t>`), цепочка I1–I5.
-- **`AWGPrefix`**: I-пакеты → сигнатура → junk Jc; в `wg_runner` перед каждым handshake.
-- **Account / ParseWGConfig**: поля I1–I5; импорт MAX сохраняет I1 целиком.
-- S1–S4 хранятся для своих AWG-серверов; на WARP к формату пакета не применяются.
+## Патч 66 — клиентский AmneziaWG (I1–I5 + Jc) для WARP
+Сервер Cloudflare — обычный WireGuard: S1–S4/H на клиенте нельзя менять.
+Стабильность — за счёт **I1 (CPS) + Jc** до handshake.
+- `awg_cps.go`, `AWGPrefix` в `wg_runner`; Account/ParseWGConfig — I1–I5.
 
-## Патч 65 — обучение на сторонних рабочих AmneziaWG
-Импортированные конфиги (MAX и др.), где открываются TG+YT, учат генератор:
-- **`LearnFromImportedConf`**: из .conf — Endpoint, Jc/Jmin/Jmax → гены, generated, зал славы (4 пролога).
-- **`inventAmneziaWG`**: ≥55% профиль **j4 (4/40/70)**; порты **2408/500**; proven hosts (162.159.192/195, 188.114.96, 8.47.69, engage.cloudflareclient.com).
-- **Гены**: jmin, jmax, sig, host учитываются PickGene.
-- При импорте в пул и при TG+YT ✔ на импорт-слоте — параметры сами уходят в память сети.
+## Патч 65 — обучение на сторонних AmneziaWG
+- `LearnFromImportedConf` → гены, generated, hall.
+- `inventAmneziaWG`: j4, порты 2408/500, proven hosts.
+- Импорт учит `wifi:*`, `cell:*` и текущую сеть (`GetNetKey`).
 
 ## Патч 64 — автохил «TCP ок, видео нет» (ТВ / YouTube)
 Проба сервисов ходила по TCP и рисовала YT ✔, а SmartTube/YouTube TV крутили пустой экран: QUIC мёртв или googlevideo без данных, heal не стартовал.
