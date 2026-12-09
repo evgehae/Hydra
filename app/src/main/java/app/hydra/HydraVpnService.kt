@@ -1097,35 +1097,48 @@ private fun effectiveProtocol(): String {
                         } catch (_: Throwable) { }
                     }
                 }
-                // Особый режим и «Проверка YouTube»: критичен подтверждённый сбой YouTube. Иначе — старые правила.
+                // Патч 69: YT✔ + TG✘ тоже критично (раньше в особом режиме смотрели только YouTube → залипание на HEL).
+                val tgGateOn = try { prefs.tgGate } catch (_: Throwable) { true }
                 val serviceCritical = when {
-                    inSpecial -> ytDead || mediaZombie
+                    inSpecial -> ytDead || mediaZombie || (tgGateOn && tgDead)
+                    ytGateOn && tgGateOn -> ytDead || mediaZombie || tgDead
                     ytGateOn -> ytDead || mediaZombie
+                    tgGateOn -> tgDead || mediaZombie
                     else -> (tgDead && ytBadNow) || (tgDead && waDead) || mediaZombie
                 }
                 val critical = mostlyDead || (deadDns && deadBase) ||
                     (okCount != null && total != null && total >= 3 && okCount == 0) ||
                     serviceCritical
                 if (serviceCritical) {
-                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn www=$wwwBad gv=$gvBad img=$imgBad tg=$tgDead streak=$ytFailStreak mediaZombie=$mediaZombie → critical")
+                    jlog("STRICT_GATE: special=$inSpecial ytGate=$ytGateOn tgGate=$tgGateOn www=$wwwBad gv=$gvBad img=$imgBad tg=$tgDead streak=$ytFailStreak mediaZombie=$mediaZombie → critical")
                 }
 
-                // Метрики и замена слота пула (только вне прогрева; провал слота — только подтверждённый)
+                // Метрики и замена слота: провал = YT мёртв ИЛИ (tgGate и TG мёртв)
                 try {
                     if (inSpecial && !warm) {
+                        val slotFail = ytDead || (tgGateOn && tgDead)
                         val switched = WarpPoolHolder.get(applicationContext).onServiceCheckResult(
                             okTg = !tgDead,
                             okYt = !ytBadNow,
                             rttMs = try { prefs.lastPingMs } catch (_: Throwable) { 0 },
                             colo = try { prefs.lastColo } catch (_: Throwable) { "" },
-                            confirmedFail = ytDead,
+                            confirmedFail = slotFail,
                         ) == true
                         if (switched) {
-                            jlog("SPECIAL_POOL: сбой YouTube подтверждён → слот заменён, перезапуск на следующем")
+                            jlog("SPECIAL_POOL: сбой сервисов (yt=$ytDead tg=$tgDead) → слот заменён, перезапуск")
                             lastForceRestartAt = System.currentTimeMillis()
                             serviceFailStreak = 0
                             ytFailStreak = 0
                             handler.post { performHeal("full", manual = false, reason = "special pool failover") }
+                            return@Thread
+                        }
+                        // слот не сменили, но TG мёртв при живом YT — всё равно soft heal + другой путь/colo
+                        if (tgGateOn && tgDead && !ytDead && prefs.autoHeal) {
+                            jlog("TG_ONLY_FAIL colo=${try { prefs.lastColo } catch (_: Throwable) { "?" }} — soft heal (YouTube ок, Telegram нет)")
+                            lastForceRestartAt = System.currentTimeMillis()
+                            handler.post {
+                                performHeal("soft", manual = false, reason = "telegram dead yt ok")
+                            }
                             return@Thread
                         }
                     }
