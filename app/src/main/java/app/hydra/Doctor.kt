@@ -33,6 +33,16 @@ private fun validEndpoint(s: String): Boolean {
     return true
 }
 
+/** Была ли вообще проверка сервисов (фоновая или ручная). Патч 62: D40 не путает «всё ОК» с «не запускалась». */
+private fun hasServiceCheck(journal: String): Boolean {
+    if (journal.contains("HEALTH_CHECK_OK") || journal.contains("HEALTH_CHECK_FAILED")) return true
+    if (journal.contains("проверка сервисов через туннель")) return true
+    if (journal.contains("🔎 сервисы через туннель:")) return true
+    if (Regex("""Доступно\s+\d+\s+из\s+\d+""").containsMatchIn(journal)) return true
+    if (Regex("""Available\s+\d+\s+of\s+\d+""", RegexOption.IGNORE_CASE).containsMatchIn(journal)) return true
+    return false
+}
+
 /** Строки с ✘ из последней проверки сервисов. Игнорируем, если позже уже было «Доступно N» с N>=8. */
 private fun lastServiceFailures(journal: String): List<String>? {
     // последняя строка «Доступно X из Y» решает: если X достаточно — D41 не показываем
@@ -57,7 +67,10 @@ private fun lastServiceFailures(journal: String): List<String>? {
         val total = m.groupValues[2].toIntOrNull() ?: 12
         if (ok * 2 >= total) return null
     }
-    val fails = part.filter { it.contains("✘") }.map { it.trim() }
+    // context canceled / очередь проб — не «мёртвые сервисы»
+    val fails = part.filter { it.contains("✘") }
+        .map { it.trim() }
+        .filterNot { it.contains("context canceled") || it.contains("очередь проб") }
     if (fails.isEmpty()) return null
     val tg = fails.filter { it.contains("Telegram DC") }
     // один недоступный DC Telegram из четырёх — не проблема
@@ -282,7 +295,8 @@ fun diagnose(
             "strategies.go: MasqueStrategies (список адресов); learn.go: генерация адресов")
     }
     val svc = lastServiceFailures(journal)
-    if (svc == null && st == "up") {
+    // Патч 62: svc==null бывает и когда всё ОК (≥8/13) — D40 только если проверки реально не было
+    if (!hasServiceCheck(journal) && st == "up") {
         add("D40", 1, "Проверка сервисов через туннель ещё не запускалась",
             "в журнале нет результата проверки",
             "Без неё неизвестно, доходят ли YouTube, WhatsApp и Telegram.",

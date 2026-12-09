@@ -971,12 +971,13 @@ private fun effectiveProtocol(): String {
                 // подробный список уже есть в журнале (блок «проверка сервисов»): здесь только короткая строка, и только при изменении
                 val sum = res.lineSequence().firstOrNull { it.contains("Доступно") || it.contains("Available") }?.trim().orEmpty()
                 val failedNames = res.lineSequence().map { it.trim() }.filter { it.startsWith("✘") }
+                    .filterNot { it.contains("context canceled") || it.contains("очередь проб") }
                     .map { it.removePrefix("✘").trim().substringBefore(" (").substringBefore(":").trim() }.toList()
-                val sig = (if (hasFail) "F:" else "OK:") + failedNames.joinToString("|")
+                val sig = (if (failedNames.isNotEmpty()) "F:" else "OK:") + failedNames.joinToString("|")
                 val tnow = System.currentTimeMillis()
                 if (sig != lastHealthSig || tnow - lastHealthLogAt > 10 * 60_000L) {
                     lastHealthSig = sig; lastHealthLogAt = tnow
-                    if (hasFail) {
+                    if (failedNames.isNotEmpty()) {
                         jlog("HEALTH_CHECK_FAILED: " + sum + "  ✘ " + failedNames.joinToString(", "))
                         // Патч 61: снимок ядра в момент сбоя — чтобы в отчёте была картина, а не только «✘»
                         try { mobile.Mobile.incidentAdd("HEALTH_FAIL", sum + " ✘ " + failedNames.joinToString(", ") + " | " + mobile.Mobile.incidentSnapshot()) } catch (_: Throwable) { }
@@ -1003,8 +1004,15 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
                 try { watchQuic(prefs) } catch (_: Throwable) { }
-                val tgDead = resLines.any { it.startsWith("✘ Telegram") }
-                val wwwBad = resLines.any { it.startsWith("✘ YouTube") }
+                // Патч 62: context canceled при ротации/heal — не сервисный сбой
+                if (res.contains("context canceled")) {
+                    jlog("YT_CHECK: проверка прервана (context canceled) — результат не учитываю")
+                    return@Thread
+                }
+                // Патч 62: Telegram «мёртв» только если нет ни одного ✔ DC (частичный fail DC2/DC4 — норма)
+                val tgDead = resLines.any { it.startsWith("✘ Telegram") } &&
+                    resLines.none { it.startsWith("✔ Telegram") }
+                val wwwBad = resLines.any { it.startsWith("✘ YouTube") && !it.contains("Медиа") }
                 val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
                 val imgBad = resLines.any { it.startsWith("✘ Медиа YouTube (ytimg)") }
                 val waDead = resLines.any { it.startsWith("✘ WhatsApp") }
@@ -1148,7 +1156,8 @@ private fun effectiveProtocol(): String {
                 jlog("RECOVERY_SKIPPED: восстановление уже запущено другим механизмом (level=$level reason=$reason)")
                 return
             }
-            healBusyUntil = nowH + 8_000L
+            // Патч 62: окно занятости 15 с — special-pool + zombie не запускают два soft подряд
+            healBusyUntil = nowH + 15_000L
         }
         jlog("RECOVERY_STARTED level=$level manual=$manual reason=$reason healLevelReached=$healLevelReached")
         try { mobile.Mobile.incidentAdd("HEAL", "level=$level manual=$manual reason=$reason") } catch (_: Throwable) { }
@@ -1158,6 +1167,16 @@ private fun effectiveProtocol(): String {
             when (level) {
                 "soft" -> {
                     healLevelReached = maxOf(healLevelReached, 1)
+                    // Патч 62: при zombie/critical не поднимать ту же стратегию — сначала SkipCurrent
+                    // (МТС: soft-heal крутил h3/HEL с YT✘; Xiaomi: dual recovery того же s3)
+                    val needSkip = reason.contains("zombie") || reason.contains("critical") ||
+                        reason.contains("special pool") || reason.contains("degraded")
+                    if (needSkip) {
+                        try {
+                            val skipped = mobile.Mobile.skipCurrent()
+                            if (!skipped.isNullOrBlank()) jlog("RECOVERY_SOFT: SkipCurrent → $skipped")
+                        } catch (_: Throwable) { }
+                    }
                     jlog("RECOVERY_SOFT: stopTunnel → startVpn (TUN сохраняем)")
                     try { mobile.Mobile.stopTunnel() } catch (_: Throwable) { }
                     handler.postDelayed({
