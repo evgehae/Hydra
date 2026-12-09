@@ -293,3 +293,6 @@ func AppTrafficStats() string {
 
 // AppFlowReport: что приложения открывают по адресам и что из этого не отвечает (для отчёта).
 func AppFlowReport() string { return hydra.AppFlowReport() }
+
+// MediaPathWeak: true — YouTube/googlevideo пытались, данных почти нет (патч 64, автохил).
+func MediaPathWeak() bool { return hydra.MediaPathWeak() }
