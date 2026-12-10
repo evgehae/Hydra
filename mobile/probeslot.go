@@ -113,6 +113,24 @@ func ProbeSlot(dir, id, spec string, timeoutSec int) string {
 	if len(strategies) == 0 {
 		return fail("нет стратегий")
 	}
+	// Патч 73: новый аккаунт проверяется на тех маршрутах, где сеть уже пропускает данные,
+	// иначе хороший аккаунт «не поднимается» только из-за мёртвых адресов в начале списка.
+	vpnMu.Lock()
+	main := vpnEngine
+	vpnMu.Unlock()
+	if main != nil && acc.Kind == "wg" {
+		first := main.ProvenWG(3)
+		seen := map[string]bool{}
+		for _, s := range first {
+			seen[s.ID] = true
+		}
+		for _, s := range strategies {
+			if !seen[s.ID] {
+				first = append(first, s)
+			}
+		}
+		strategies = first
+	}
 	ip := net.ParseIP(strings.Split(acc.AddrV4, "/")[0])
 	if ip == nil {
 		return fail("в аккаунте нет IPv4")
@@ -186,6 +204,13 @@ func ProbeSlot(dir, id, spec string, timeoutSec int) string {
 		return "?|0|0|0|||проверка прервана"
 	}
 	yt, tg := parseChecks(res)
+	// Патч 73: в скачиваемый .conf пишем адрес, на котором аккаунт реально заработал
+	if p := strings.Split(st.Strategy, "/"); (yt || tg) && !acc.Custom && len(p) >= 3 && p[0] == "wg" {
+		if _, _, err := net.SplitHostPort(p[1]); err == nil {
+			acc.EndpointV4 = p[1]
+			_ = acc.Save(slotPath(dir, id))
+		}
+	}
 	if !yt { // подтверждение: одна повторная проверка через несколько секунд (как в службе: два провала подряд)
 		time.Sleep(5 * time.Second)
 		res = e.ServiceCheck(ck)

@@ -242,6 +242,8 @@ func GenerateVariants(nk string, mem *Memory, all []Strategy, n int, rnd *rand.R
 // learn придумывает и запоминает новые способы для этой сети.
 
 // provenWGHosts — endpoint'ы из полевых отчётов и сторонних AmneziaWG, где открывались TG+YT.
+// Общий список (Wi-Fi / разведка). На сотовой сети inventAmneziaWG предпочитает provenWGHostsCell
+// и хосты, которые уже Worked в mem этой сети (патч 66).
 var provenWGHosts = []string{
 	"162.159.192.1", "162.159.192.2", "162.159.192.3", "162.159.192.4", "162.159.192.6",
 	"162.159.195.1", "162.159.195.2", "162.159.195.3",
@@ -251,9 +253,21 @@ var provenWGHosts = []string{
 	"engage.cloudflareclient.com",
 }
 
+// provenWGHostsCell — узкий набор, который стабильно открывался на МТС/сотовых (опыт + .ok конфиги).
+// Соседи вроде 8.47.69.1/3 и 8.6.112.1/3 сюда не входят: на cell они почти всегда мёртвые.
+var provenWGHostsCell = []string{
+	"8.47.69.0",
+	"188.114.96.6",
+	"188.114.96.1",
+	"162.159.192.2", "162.159.192.3", "162.159.192.4",
+	"engage.cloudflareclient.com",
+}
+
 // inventAmneziaWG — полностью автоматические «конфиги» WG: endpoint × порт × пролог × junk.
 // Патч 65: сильнее тянем к профилю рабочих AmneziaWG (Jc=4 Jmin=40 Jmax=70, порты 2408/500,
 // proven hosts) и к генам, выученным из импортированных конфигов.
+// Патч 66/67: на cell не штампуем мёртвые хосты (deadip + HostDeadOnNet + узкий proven + WorkedHosts),
+// junk почти всегда 4/40/70, ≥85% endpoint'ов — из уже рабочих/preferred; разведка /24 реже.
 func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 	if n <= 0 {
 		return nil
@@ -278,29 +292,101 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 			ports[rnd.Intn(len(ports))],
 		}
 	}
-	hosts := make([]string, 0, 48)
-	hosts = append(hosts, provenWGHosts...)
-	for _, sub := range wgSubnets {
-		for _, host := range []int{1, 2, 3, 4, 6, 7, 10} {
-			hosts = append(hosts, fmt.Sprintf("%s.%d", sub, host))
+
+	// Базовый пул хостов. Патч 67: preferred = proven + уже Worked на этой сети (из mem).
+	// Пока есть живые адреса — почти не лезем в случайные /24.
+	preferred := append([]string{}, provenWGHosts...)
+	if cell {
+		preferred = append([]string{}, provenWGHostsCell...)
+	}
+	if mem != nil {
+		for _, h := range mem.WorkedHosts(nk) {
+			preferred = append(preferred, h)
 		}
 	}
+	// unique preferred
+	{
+		seenP := map[string]bool{}
+		up := preferred[:0]
+		for _, h := range preferred {
+			if h == "" || seenP[h] {
+				continue
+			}
+			seenP[h] = true
+			up = append(up, h)
+		}
+		preferred = up
+	}
+	hosts := make([]string, 0, 64)
+	hosts = append(hosts, preferred...)
+	if !cell {
+		for _, h := range provenWGHosts {
+			hosts = append(hosts, h)
+		}
+	}
+	// Разведка по подсетям — только если preferred мало или это не cell с уже живыми путями
+	exploreSubnets := true
+	if cell && mem != nil && len(mem.WorkedHosts(nk)) >= 2 {
+		exploreSubnets = rnd.Intn(100) < 25 // 25% шанс разведки, когда уже есть 2+ живых хоста
+	}
+	if exploreSubnets {
+		for _, sub := range wgSubnets {
+			for _, host := range []int{1, 2, 3, 4, 6, 7, 10} {
+				hosts = append(hosts, fmt.Sprintf("%s.%d", sub, host))
+			}
+		}
+	}
+	// Убираем заведомо мёртвые на этой сети (карантин + статистика mem)
+	alive := hosts[:0]
+	for _, h := range hosts {
+		if _, inQ := deadIPUntil(h); inQ {
+			continue
+		}
+		if mem != nil && mem.HostDeadOnNet(nk, h) {
+			continue
+		}
+		alive = append(alive, h)
+	}
+	hosts = alive
+	if len(hosts) == 0 {
+		hosts = append([]string{}, preferred...)
+	}
+	if len(hosts) == 0 {
+		hosts = append([]string{}, provenWGHostsCell...)
+	}
 	rnd.Shuffle(len(hosts), func(i, j int) { hosts[i], hosts[j] = hosts[j], hosts[i] })
-	// proven чаще в начале после shuffle: 40% слотов берём из proven
+
+	// На cell: ≥85% из preferred (worked+cell-proven); иначе 45%
+	preferPct := 45
+	if cell {
+		preferPct = 85
+	}
+
 	var out []Strategy
 	seen := map[string]bool{}
-	for i := 0; i < n*3 && len(out) < n; i++ {
+	for i := 0; i < n*4 && len(out) < n; i++ {
 		var h string
-		if rnd.Intn(100) < 45 {
-			h = provenWGHosts[rnd.Intn(len(provenWGHosts))]
+		if rnd.Intn(100) < preferPct && len(preferred) > 0 {
+			h = preferred[rnd.Intn(len(preferred))]
+			// даже preferred пропускаем, если уже в карантине / HostDead
+			if _, inQ := deadIPUntil(h); inQ {
+				continue
+			}
+			if mem != nil && mem.HostDeadOnNet(nk, h) {
+				continue
+			}
 		} else {
 			h = hosts[i%len(hosts)]
 		}
 		port := ports[rnd.Intn(len(ports))]
 		sig := sigs[rnd.Intn(len(sigs))]
-		// Патч 65: ≥55% — профиль j4 как у рабочих сторонних AmneziaWG
+		// Патч 66: на cell ≥80% — профиль j4 как у рабочих .ok; иначе ≥55%
 		var jc, jmin, jmax int
-		if rnd.Intn(100) < 55 {
+		j4chance := 55
+		if cell {
+			j4chance = 90 // патч 67: почти всегда профиль рабочих .ok
+		}
+		if rnd.Intn(100) < j4chance {
 			jc, jmin, jmax = 4, 40, 70
 		} else if mem != nil {
 			jc = atoiDefault(mem.PickGene(nk, "wg.jc", []string{"4", "2", "3", "6", "8", "16"}, rnd), 4)
@@ -314,10 +400,14 @@ func inventAmneziaWG(nk string, mem *Memory, n int, rnd *rand.Rand) []Strategy {
 			jmin = 30 + rnd.Intn(30)
 			jmax = jmin + 20 + rnd.Intn(80)
 		}
-		if cell && sig == "h3" && rnd.Intn(100) < 40 {
+		if cell && sig == "h3" && rnd.Intn(100) < 50 {
 			jc, jmin, jmax = 4, 40, 70
 		}
 		ep := net.JoinHostPort(h, port)
+		// Не плодим auto на endpoint, который уже EndpointDead
+		if mem != nil && mem.EndpointDead(nk, fmt.Sprintf("wg/%s/x", ep)) {
+			continue
+		}
 		sigTag := sig
 		if sigTag == "" {
 			sigTag = "plain"
@@ -446,7 +536,9 @@ func (e *Engine) blame(nk, id string) bool {
 		Logf("   ⚠ интернета нет совсем — стратегию не виню")
 		return false
 	}
-	e.cfg.Mem.Record(nk, id, false, 0)
+	if !e.onProbation() { // патч 73
+		e.cfg.Mem.Record(nk, id, false, 0)
+	}
 	return true
 }
 
@@ -515,10 +607,22 @@ func (e *Engine) grow(nk string) {
 		return
 	}
 	rnd := rand.New(rand.NewSource(time.Now().UnixNano()))
-	gen := GenerateVariants(nk, e.cfg.Mem, e.allStrategies(nk), 6, rnd, true)
-	// Авто-конфиги WG (Amnezia-style): если мало живых путей — плодим endpoint×пролог×junk
-	if preferFamilyForNet(nk) == "wg" || rnd.Intn(2) == 0 {
-		gen = append(gen, inventAmneziaWG(nk, e.cfg.Mem, 6, rnd)...)
+	// Патч 67: меньше «воды» — 4 варианта мутаций; auto-WG только если мало живых или явно wg-сеть
+	nVar, nAWG := 4, 0
+	h, _, _ := e.poolCounts(nk)
+	sum := 0
+	for _, n := range h {
+		sum += n
+	}
+	if sum < 3 || preferFamilyForNet(nk) == "wg" || rnd.Intn(3) == 0 {
+		nAWG = 4
+		if sum < 2 {
+			nAWG = 6
+		}
+	}
+	gen := GenerateVariants(nk, e.cfg.Mem, e.allStrategies(nk), nVar, rnd, true)
+	if nAWG > 0 {
+		gen = append(gen, inventAmneziaWG(nk, e.cfg.Mem, nAWG, rnd)...)
 	}
 	if len(gen) == 0 {
 		return

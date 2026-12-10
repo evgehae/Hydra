@@ -116,21 +116,16 @@ func AWGPrefix(sig string, jc, jmin, jmax int, i1, i2, i3, i4, i5 string) [][]by
 	return out
 }
 
-// GenerateClientI1 — CPS I1 для нового слота «как warp-ru»: QUIC-подобный заголовок + хвост.
+// GenerateClientI1 — CPS I1 для нового слота. Патч 73: настоящий QUIC Initial (1250 байт, как в рабочем
+// стороннем конфиге) вместо заголовка с неверной длиной и случайным хвостом в 320–400 байт.
 func GenerateClientI1() string {
-	var buf []byte
-	if q := BuildQUICLike(); len(q) > 0 {
-		buf = append(buf, q...)
-	} else {
-		buf = append(buf, 0xc0, 0x00, 0x00, 0x01)
-	}
-	n := 180
+	names := []string{"www.vk.com", "ya.ru", "www.ozon.ru"}
 	rb := make([]byte, 1)
 	_, _ = rand.Read(rb)
-	n += int(rb[0]) % 140
-	tail := make([]byte, n)
-	_, _ = rand.Read(tail)
-	buf = append(buf, tail...)
+	buf, err := BuildFakeQUICInitial(names[int(rb[0])%len(names)], 1250)
+	if err != nil || len(buf) == 0 {
+		buf = BuildQUICLike()
+	}
 	return "<b 0x" + hex.EncodeToString(buf) + ">"
 }
 

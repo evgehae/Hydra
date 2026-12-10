@@ -57,6 +57,7 @@ type EngineConfig struct {
 	YouTubeGate  bool                               // после подключения проверять YouTube (для ТВ, где Telegram нет)
 	Rotate       bool                               // плановая ротация потоков по FlowTTL (патч 4)
 	NoSlotRelax  bool                               // патч 51: пробный движок не меняет общий уровень «ослабления» слота
+	Probation    bool                               // патч 73: аккаунт слота ещё не доказал, что пропускает данные
 }
 
 func DefaultEngineConfig() EngineConfig {
@@ -103,6 +104,7 @@ type Engine struct {
 	lastFailAt                 time.Time
 	probesTotal, probesLost    int
 	active                     atomic.Value // *attemptDev: карта, через которую сейчас идёт трафик
+	everUp                     atomic.Bool  // патч 73: туннель в этой сессии уже поднимался
 	svcMu                      sync.Mutex   // Патч 60: одна проверка сервисов за раз (две сразу переполняли очередь проб)
 	testFail                   chan struct{}
 	tried                      map[string]time.Time // когда стратегию последний раз пробовали
@@ -491,8 +493,10 @@ func (e *Engine) fail(nk string, s Strategy, msg string) outcome {
 	if !e.blame(nk, s.ID) {
 		return outcome{reason: "нет интернета", offline: true}
 	}
-	e.cfg.Mem.RecordGenes(nk, s, false)
-	e.cfg.Mem.NoteReason(nk, poolFamily(s), classifyFail(msg))
+	if !e.onProbation() { // патч 73: виноват может быть аккаунт слота, а не адрес и не стратегия
+		e.cfg.Mem.RecordGenes(nk, s, false)
+		e.cfg.Mem.NoteReason(nk, poolFamily(s), classifyFail(msg))
+	}
 	e.emit("failed", s.ID, msg)
 	return outcome{reason: msg}
 }
@@ -612,6 +616,7 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 		Logf("   ✔ TCP до 1.1.1.1:443 проходит (%d мс)", tcpRTT.Milliseconds())
 	}
 
+	e.everUp.Store(true)
 	e.cfg.Mem.Record(nk, s.ID, true, time.Since(start))
 	noteAliveIP(hostOnly(s.Params["endpoint"]))
 	e.cfg.Mem.NoteHall(nk, s, colo, rtt, false)

@@ -670,6 +670,8 @@ class WarpPoolManager(
      * и оставлял пул пустым до завтра). Пауза включается только если Cloudflare сам отвечает «rate_limited»
      * несколько раз подряд — на 10 минут, а не на сутки. Возвращает, сколько миллисекунд ещё ждать (0 — можно).
      */
+    @Volatile private var rejectStreak = 0
+
     private fun regPauseLeftMs(): Long = synchronized(this) {
         val f = java.io.File(dir, "reg_pause.txt")
         val until = try { f.readText().trim().toLong() } catch (_: Throwable) { 0L }
@@ -713,6 +715,34 @@ class WarpPoolManager(
             if (conf.isBlank()) {
                 conf = try { mobile.Mobile.exportSlotConfig(dir, id).orEmpty() } catch (_: Throwable) { "" }
             }
+            // Патч 73: проверка «при рождении» — аккаунт, не пропускающий данные, в пул не попадает.
+            // Только при поднятом основном туннеле: иначе нельзя отличить плохой аккаунт от мёртвой сети.
+            var verified = false
+            val mainUp = try { mobile.Mobile.engineStatus().startsWith("up") } catch (_: Throwable) { false }
+            if (wg && mainUp) {
+                onProgress("Проверяю новый аккаунт…")
+                val raw = try { mobile.Mobile.probeSlot(dir, id, specFor(type), 40L) } catch (_: Throwable) { "?|0|0|0|||" }
+                val p = raw.split("|")
+                val dead = p.getOrNull(0) == "0" ||
+                    (p.getOrNull(0) == "1" && p.getOrNull(1) == "0" && p.getOrNull(2) == "0")
+                if (dead) {
+                    try { mobile.Mobile.deleteSlot(dir, id) } catch (_: Throwable) { }
+                    rejectStreak++
+                    if (rejectStreak >= 3) {
+                        regPauseSet(30 * 60_000L)
+                        rejectStreak = 0
+                        onProgress("3 аккаунта подряд не прошли проверку — пауза регистрации 30 мин")
+                    } else {
+                        onProgress("Аккаунт не пропускает данные — не добавляю")
+                    }
+                    return@withContext null
+                }
+                if (p.getOrNull(0) == "1") {
+                    verified = true
+                    rejectStreak = 0
+                    conf = try { mobile.Mobile.exportSlotConfig(dir, id).orEmpty() } catch (_: Throwable) { conf }
+                }
+            }
             val endpoint = Regex("""Endpoint\s*=\s*(\S+)""", RegexOption.IGNORE_CASE)
                 .find(conf)?.groupValues?.getOrNull(1).orEmpty()
             val created = synchronized(this@WarpPoolManager) {
@@ -722,7 +752,7 @@ class WarpPoolManager(
                     name = nextName(),
                     endpoint = endpoint,
                     active = entries.isEmpty(),
-                    note = if (wg) "создан AWG (j4+I1), ждёт проверки" else "создан, ждёт проверки",
+                    note = if (verified) "создан и проверен" else if (wg) "создан AWG (j4+I1), ждёт проверки" else "создан, ждёт проверки",
                     confText = conf,
                 )
                 entries = entries + ne

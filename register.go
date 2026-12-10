@@ -780,6 +780,12 @@ func (r *Registrar) attemptWG(ctx context.Context, cl *http.Client, base string)
 	if rr.ID == "" || rr.Token == "" || len(rr.Config.Peers) == 0 {
 		return nil, &protoError{"в ответе API нет данных о сервере WireGuard"}
 	}
+	// Патч 73: как это делают генераторы warp-конфигов — явно включаем WARP. Ошибка не критична.
+	pctx, pcancel := context.WithTimeout(ctx, 6*time.Second)
+	defer pcancel()
+	if err := r.do(pctx, cl, base, "PATCH", "/reg/"+rr.ID, rr.Token, map[string]any{"warp_enabled": true}, &regResp{}); err != nil {
+		r.logf("warp_enabled не принят: %v", err)
+	}
 	cfg := rr.Config
 	host := hostOnly(cfg.Peers[0].Endpoint.V4)
 	if host == "" {

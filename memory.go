@@ -12,10 +12,10 @@ import (
 )
 
 type stat struct {
-	OK     int       `json:"ok"`
-	Fail   int       `json:"fail"`
-	EWMAms float64   `json:"ewma_ms"`
-	LastOK time.Time `json:"last_ok"`
+	OK       int       `json:"ok"`
+	Fail     int       `json:"fail"`
+	EWMAms   float64   `json:"ewma_ms"`
+	LastOK   time.Time `json:"last_ok"`
 	LastFail time.Time `json:"last_fail"`
 }
 
@@ -24,16 +24,16 @@ type stat struct {
 type Memory struct {
 	mu      sync.Mutex
 	path    string
-	pending bool // отложенное сохранение уже запланировано
-	Nets map[string]map[string]*stat `json:"nets"`
+	pending bool                        // отложенное сохранение уже запланировано
+	Nets    map[string]map[string]*stat `json:"nets"`
 	// Gen — стратегии, которые Гидра придумала сама, по сетям.
-	Gen map[string][]Strategy `json:"gen"`
-	EPColo map[string]coloRec `json:"epcolo"` // в какой дата-центр попадает адрес в этой сети
-	Genes map[string]*stat `json:"genes"` // как срабатывали значения параметров стратегий по сетям
-	Why   map[string]int   `json:"why"`   // причины сбоев по сетям и семействам
-	Hall map[string][]hallRec `json:"hall,omitempty"` // «зал славы»: рабочие конфиги по сетям и дата-центрам
-	Svc map[string]*stat `json:"svc"` // дошли ли сервисы (Telegram, YouTube, WhatsApp) через стратегию: сеть|стратегия|сервис
-	Ver int                   `json:"ver"` // версия формата: <2 — в памяти могли быть сбои из-за белых списков
+	Gen    map[string][]Strategy `json:"gen"`
+	EPColo map[string]coloRec    `json:"epcolo"`         // в какой дата-центр попадает адрес в этой сети
+	Genes  map[string]*stat      `json:"genes"`          // как срабатывали значения параметров стратегий по сетям
+	Why    map[string]int        `json:"why"`            // причины сбоев по сетям и семействам
+	Hall   map[string][]hallRec  `json:"hall,omitempty"` // «зал славы»: рабочие конфиги по сетям и дата-центрам
+	Svc    map[string]*stat      `json:"svc"`            // дошли ли сервисы (Telegram, YouTube, WhatsApp) через стратегию: сеть|стратегия|сервис
+	Ver    int                   `json:"ver"`            // версия формата: <2 — в памяти могли быть сбои из-за белых списков
 
 	// Патч 4 / flow + bandit (нужны profiles.go / race.go)
 	Flow   map[string][]int `json:"flow,omitempty"` // жизнь потоков по сетям (секунды)
@@ -113,6 +113,7 @@ func (m *Memory) Rehabilitate(net string) {
 
 // EndpointDead: все стратегии с этим адресом (и протоколом) в этой сети подряд не работали, ни разу не сработав.
 // Такие адреса на время (12 часов после последнего сбоя) исключаются из фоновых проверок и мутаций.
+// Патч 66: порог fail ≥ 4 (было 3) — меньше ложных карантинов после короткой серии сетевых сбоев.
 func (m *Memory) EndpointDead(net, id string) bool {
 	parts := strings.SplitN(id, "/", 3)
 	if len(parts) < 3 {
@@ -133,7 +134,77 @@ func (m *Memory) EndpointDead(net, id string) bool {
 			last = st.LastFail
 		}
 	}
-	return ok == 0 && fail >= 3 && time.Since(last) < quarantineFor
+	return ok == 0 && fail >= 4 && time.Since(last) < quarantineFor
+}
+
+// HostDeadOnNet: хост (без порта) на этой сети ни разу не дал ok и накопил достаточно fail
+// по любым стратегиям с этим IP. Нужен при генерации auto-WG, чтобы не штамповать
+// конфиги на заведомо мёртвых соседях (8.47.69.1 при живом 8.47.69.0 и т.п.).
+func (m *Memory) HostDeadOnNet(net, host string) bool {
+	if m == nil || host == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ns := m.Nets[net]
+	if ns == nil {
+		return false
+	}
+	ok, fail := 0, 0
+	var last time.Time
+	needleColon := "/" + host + ":"
+	needleSlash := "/" + host + "/"
+	for sid, st := range ns {
+		if !strings.Contains(sid, needleColon) && !strings.Contains(sid, needleSlash) {
+			continue
+		}
+		ok += st.OK
+		fail += st.Fail
+		if st.LastFail.After(last) {
+			last = st.LastFail
+		}
+	}
+	return ok == 0 && fail >= 4 && time.Since(last) < quarantineFor
+}
+
+// WorkedHosts возвращает хосты (IP или имя), через которые на этой сети уже был хотя бы один ok.
+// Используется при генерации auto-WG, чтобы не уходить в разведку, пока есть живые адреса.
+func (m *Memory) WorkedHosts(net string) []string {
+	if m == nil || net == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ns := m.Nets[net]
+	if ns == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for sid, st := range ns {
+		if st == nil || st.OK == 0 {
+			continue
+		}
+		// sid вида wg/HOST:PORT/alias или h3/HOST/...
+		parts := strings.SplitN(sid, "/", 3)
+		if len(parts) < 2 {
+			continue
+		}
+		hostport := parts[1]
+		host := hostport
+		if i := strings.LastIndex(hostport, ":"); i > 0 {
+			// осторожно с IPv6 [addr]:port — у нас в основном IPv4 и имена
+			if !strings.Contains(hostport, "]") {
+				host = hostport[:i]
+			}
+		}
+		if host == "" || seen[host] {
+			continue
+		}
+		seen[host] = true
+		out = append(out, host)
+	}
+	return out
 }
 
 func (m *Memory) Save() error {

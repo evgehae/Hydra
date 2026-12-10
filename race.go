@@ -153,6 +153,7 @@ func (e *Engine) verify(nk string, a *attempt) (bool, outcome) {
 			return false, e.fail(nk, s, msg)
 		}
 	}
+	e.everUp.Store(true)
 	e.cfg.Mem.Record(nk, s.ID, true, time.Since(a.start))
 	noteAliveIP(hostOnly(s.Params["endpoint"]))
 	e.cfg.Mem.NoteHall(nk, s, colo, rtt, false)
@@ -297,7 +298,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 	}
 	noteFail := func(v verdict) {
 		lastReason = v.o.reason
-		if ep := v.a.s.Params["endpoint"]; ep != "" && v.o.deadEP && nk != "probe" {
+		if ep := v.a.s.Params["endpoint"]; ep != "" && v.o.deadEP && nk != "probe" && !e.onProbation() {
 			noteDeadIP(hostOnly(ep))
 		}
 		if v.o.coloBlocked != "" {

@@ -198,6 +198,7 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.Policy = currentPolicy()
 	cfg.Mem = mem
 	cfg.NetKey = currentNetKey
+	cfg.Probation = sacc != nil // патч 73
 	cfg.NetChanged = netEvents
 	cfg.SoftFallback = currentFallback()
 	cfg.DropV6 = stripMask(acc.AddrV6) == "" || !currentIPv6()
