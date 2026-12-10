@@ -367,7 +367,7 @@ class WarpPoolManager(
         entries = entries.map { if (it.id == a.id) it.copy(fails = it.fails + 1, okYt = false, note = "не подключается") else it }
         noteType(a.type, false)
         val a2 = entries.firstOrNull { it.id == a.id } ?: return false
-        if (a2.fails >= 2 && a2.successes == 0 && !a2.locked) {
+        if (a2.fails >= 4 && a2.successes == 0 && !a2.locked) {
             dropAccounts(listOf(a2))
             entries = entries.filter { it.id != a.id }
         }
@@ -460,6 +460,9 @@ class WarpPoolManager(
      */
     suspend fun probeReserves(maxN: Int = 4, onProgress: (String) -> Unit = {}) {
         if (!prefs.specialWarpMode || !prefs.wantConnected || probing) return
+        // Патч 71: пока основной туннель не поднят, запасные не опрашиваем (не мешаем поиску и не красим их зря)
+        val mainUp = try { mobile.Mobile.engineStatus().startsWith("up") } catch (_: Throwable) { false }
+        if (!mainUp) return
         load()
         val minAge = ((prefs.specialWarpCheckMin.coerceIn(0, 30).let { if (it <= 0) 3 else it }) * 60_000L * 8) / 10
         val now0 = System.currentTimeMillis()

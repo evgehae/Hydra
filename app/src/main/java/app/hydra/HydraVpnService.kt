@@ -836,10 +836,10 @@ private fun effectiveProtocol(): String {
         if (msg.contains("дата-центр") || msg.startsWith("🔄") || msg.startsWith("⛔")) { connFailSince = 0L; return }
         val now = System.currentTimeMillis()
         if (connFailSince == 0L) { connFailSince = now; return }
-        if (now - connFailSince > 40_000L && now - lastSlotSwitchAt > 60_000L) {
+        if (now - connFailSince > 150_000L && now - lastSlotSwitchAt > 180_000L) {
             lastSlotSwitchAt = now
             connFailSince = 0L
-            jlog("SPECIAL_POOL: слот не подключается 40 с — переключаюсь на следующий")
+            jlog("SPECIAL_POOL: слот не подключается 150 с — переключаюсь на следующий")
             val sw = WarpPoolHolder.get(applicationContext).onConnectFailure()
             if (sw) handler.post { performHeal("full", manual = false, reason = "special pool: слот не подключается") }
         }
@@ -995,7 +995,7 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
                 // Telegram считается доступным, если ответил хотя бы один его дата-центр (DC2/DC4 часто молчат при живых DC1/3/5)
-                val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram") }
+                val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram DC") }
                 var tgDropped = 0
                 val res = if (tgOk) raw.lineSequence().filter { l ->
                     val bad = l.trim().startsWith("✘ Telegram DC")
@@ -1044,18 +1044,9 @@ private fun effectiveProtocol(): String {
                     jlog("YT_CHECK: проверка прервана (context canceled) — результат не учитываю")
                     return@Thread
                 }
-                // Патч 62/70: Telegram мёртв без ✔ DC ИЛИ без TLS API/Web (DC✔ без path — ложь, как YT без видео)
-                val tgPathOk = resLines.any {
-                    it.startsWith("✔ Telegram API") || it.startsWith("✔ Telegram Web") ||
-                        (it.startsWith("✔") && (it.contains("api.telegram.org") || it.contains("web.telegram.org")))
-                }
-                val tgPathChecked = resLines.any {
-                    it.contains("Telegram API") || it.contains("Telegram Web") ||
-                        it.contains("api.telegram.org") || it.contains("web.telegram.org")
-                }
-                val tgDcOnlyDead = resLines.any { it.startsWith("✘ Telegram") } &&
-                    resLines.none { it.startsWith("✔ Telegram") }
-                val tgDead = tgDcOnlyDead || (tgPathChecked && !tgPathOk)
+                // Патч 71: Telegram мёртв только если не отвечает ни один дата-центр (приложение ходит в DC, а не в api/web)
+                val tgDead = resLines.any { it.startsWith("✘ Telegram DC") } &&
+                    resLines.none { it.startsWith("✔ Telegram DC") }
                 val wwwBad = resLines.any { it.startsWith("✘ YouTube") && !it.contains("Медиа") }
                 val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
                 val imgBad = resLines.any { it.startsWith("✘ Медиа YouTube (ytimg)") }

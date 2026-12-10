@@ -168,9 +168,9 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 		} else {
 			Logf("   Telegram path fail: %s", pathNote)
 		}
-		tgOK := tgDC && tgPath
+		tgOK := tgDC // патч 71: TLS до api/web только в журнал, туннель из-за него не рвём
 		if tgDC && !tgPath {
-			Logf("✘ Telegram: DC отвечают, API/Web TLS нет — ложный DC✔")
+			Logf("✘ Telegram: DC отвечают, API/Web TLS нет — учитываю только DC")
 		}
 		e.cfg.Mem.RecordService(nk, sid, "Telegram", tgOK)
 		if tgOK {
