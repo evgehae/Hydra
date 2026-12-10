@@ -40,3 +40,8 @@ func SetTGBridgeBinder(b TGBridgeBinder) {
 		return tgbBinder.BindFd(int32(fd))
 	}
 }
+
+// Патч 75: имена без аббревиатур в начале — одинаково видны из Kotlin.
+func BridgeStart(secret string) string { return StartTGBridge(secret) }
+func BridgePort() int                  { return hydra.TGBridgePortActual() }
+func BridgeState() string              { return hydra.TGBridgeStatus() }

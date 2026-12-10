@@ -289,7 +289,7 @@ fun AdvancedScreen(
             try { mobile.Mobile.setBlockQuic(it) } catch (_: Throwable) { }
         }
         SettingSwitchRow("Мост Telegram",
-            "Локальный SOCKS5 для Telegram (127.0.0.1). Исходящий трафик через VPN-туннель. YouTube и стратегии не трогаем; проверка TG не срывает colo.", tgBridge) {
+            "Локальный MTProto-прокси (127.0.0.1). Идёт к Telegram напрямую по WebSocket, туннель не трогает. После включения переподключи VPN.",
             tgBridge = it
             prefs.tgBridge = it
             vpn.restartIfActive()
@@ -298,7 +298,7 @@ fun AdvancedScreen(
             val modeLabel = when (tgBridgeMode) {
                 "ws_only" -> "только WebSocket"
                 "auto" -> "авто"
-                else -> "через VPN + запасной TCP"
+                else -> "WS + запасной TCP"
             }
             SettingRow(
                 "Режим моста",
@@ -316,11 +316,11 @@ fun AdvancedScreen(
                     vpn.restartIfActive()
                 }
             )
-            val st = try { SocksBridge.status() } catch (_: Throwable) { "—" }
+            val st = try { mobile.Mobile.bridgeState() } catch (_: Throwable) { "—" }
             Text(st, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             OutlinedButton(onClick = { openTgBridgeProxy(ctx, prefs) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Добавить SOCKS в Telegram")
+                Text("Добавить прокси в Telegram")
             }
         }
         SettingSwitchRow(stringResource(R.string.adv_tg), stringResource(R.string.adv_tg_sub), tgGate) {

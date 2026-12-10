@@ -74,7 +74,7 @@ func (m *Memory) svcBonusLocked(nk, sid string) float64 {
 		case strings.Contains(s, "youtube"):
 			return 1.4
 		case strings.Contains(s, "telegram"):
-			return 1.6 // патч 74b: Telegram важнее — иначе HEL с YT✔ TG✘ обгоняет 188.114.96 с TG✔
+			return 1.1
 		case strings.Contains(s, "whatsapp"):
 			return 1.0
 		default:
@@ -89,12 +89,8 @@ func (m *Memory) svcBonusLocked(nk, sid string) float64 {
 		svc := strings.TrimPrefix(k, prefix)
 		w := weight(svc)
 		rate := float64(st.OK+1) / float64(st.OK+st.Fail+2)
-		low := strings.ToLower(svc)
-		if strings.Contains(low, "youtube") && st.Fail >= 3 && st.OK == 0 {
+		if strings.Contains(strings.ToLower(svc), "youtube") && st.Fail >= 3 && st.OK == 0 {
 			rate = 0.05
-		}
-		if strings.Contains(low, "telegram") && st.Fail >= 2 && st.OK == 0 {
-			rate = 0.05 // патч 74b: стратегия с постоянным TG✘ не должна быть первой
 		}
 		sumW += w
 		sumR += w * rate

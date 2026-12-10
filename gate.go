@@ -161,39 +161,28 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 				return
 			}
 		}
-		// Патч 74b: Telegram ок только если DC✔ и TLS до api/web✔ (как до патча 71).
-		// Иначе — fail в память, noteBadColo, смена пути. Иначе залипаем на HEL с мёртвым TG.
+		// Патч 70: TLS до api/web.telegram.org (как media YouTube) — иначе DC✔ при мёртвом клиенте
 		tgPath, pathNote := dev.mediaPathOK(actx, "api.telegram.org", "web.telegram.org")
 		if tgPath {
 			Logf("   Telegram path: %s", pathNote)
 		} else {
 			Logf("   Telegram path fail: %s", pathNote)
 		}
-		tgOK := tgDC && tgPath
+		tgOK := tgDC // патч 71: TLS до api/web только в журнал, туннель из-за него не рвём
 		if tgDC && !tgPath {
-			Logf("✘ Telegram: DC✔, API/Web TLS✘ — путь для клиента плохой, меняю")
-			e.cfg.Mem.RecordService(nk, sid, "Telegram", false)
-			e.noteBadColo(nk, colo)
+			Logf("✘ Telegram: DC отвечают, API/Web TLS нет — учитываю только DC")
+		}
+		e.cfg.Mem.RecordService(nk, sid, "Telegram", tgOK)
+		if tgOK {
+			Logf("✔ Telegram через %s (дата-центр %s) достижим", sid, colo)
+		} else {
+			Logf("✘ Telegram через %s (дата-центр %s) не достижим", sid, colo)
 			if hard {
 				select {
-				case out <- "Telegram API/Web не доходит через " + colo + " (DC отвечают, TLS нет) — ищу другой путь":
+				case out <- "Telegram не доходит через дата-центр " + colo + " (остальной интернет работает) — ищу другой путь":
 				default:
 				}
 				return
-			}
-		} else {
-			e.cfg.Mem.RecordService(nk, sid, "Telegram", tgOK)
-			if tgOK {
-				Logf("✔ Telegram через %s (дата-центр %s) достижим", sid, colo)
-			} else {
-				Logf("✘ Telegram через %s (дата-центр %s) не достижим", sid, colo)
-				if hard {
-					select {
-					case out <- "Telegram не доходит через дата-центр " + colo + " (остальной интернет работает) — ищу другой путь":
-					default:
-					}
-					return
-				}
 			}
 		}
 	}

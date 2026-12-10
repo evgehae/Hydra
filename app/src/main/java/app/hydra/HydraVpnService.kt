@@ -408,19 +408,15 @@ class HydraVpnService : VpnService() {
         handler.postDelayed(statusUpdater, 3000)
         val prefs = Prefs(this)
         prefs.migrate()
-        // Патч 74c: SOCKS5-мост Telegram на Kotlin — исходящие через VPN Network.socketFactory
+        // Патч 75: MTProto-мост на Go идёт напрямую (мимо туннеля) по WebSocket — это другой путь, не тот же HEL.
         try {
-            SocksBridge.vpnNetwork = { SocksBridge.findVpnNetwork(cm()) }
+            SocksBridge.stop()
             if (prefs.tgBridge) {
-                val err = SocksBridge.start(this, SocksBridge.DEFAULT_PORT)
-                if (err.isNotEmpty()) jlog("мост SOCKS не запустился: $err")
-                else jlog("мост Telegram: " + SocksBridge.status())
-                // Go MTProto-мост не нужен (EPERM на bind) — только глушим, если вдруг был запущен
-                try { mobile.Mobile.stopTGBridge() } catch (_: Throwable) {}
-            } else {
-                SocksBridge.stop()
-                try { mobile.Mobile.stopTGBridge() } catch (_: Throwable) {}
-            }
+                mobile.Mobile.setTGBridgeBinder(null)
+                mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode)
+                val err = mobile.Mobile.bridgeStart(prefs.tgBridgeSecret)
+                jlog(if (err.isEmpty()) "мост Telegram: " + mobile.Mobile.bridgeState() else "мост не запустился: $err")
+            } else mobile.Mobile.stopTGBridge()
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
             (prefs.channel == "auto" && prefs.cellWifiActive(curWifiPrint()))

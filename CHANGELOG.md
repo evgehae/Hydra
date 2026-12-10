@@ -2,6 +2,11 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 75 — откат 74b, мост Telegram напрямую
+- `gate.go`, `brain.go`: откат 74b (туннель рвался из-за TLS до api/web.telegram.org).
+- Мост: вместо SOCKS5 через VPN (приложение исключено из VPN) — Go MTProto-прокси напрямую, ссылка tg://proxy. `SocksBridge.kt` не используется.
+- I1 новых слотов: добавлен SNI www.microsoft.com (подсмотрено у Варвары).
+
 ## Патч 74b — Telegram: уход с HEL при мёртвом API/Web
 - `gate.go`: tgOK = DC ∧ TLS(api/web). Если DC✔ path✘ → RecordService fail + noteBadColo + смена пути (hard).
 - `brain.go`: вес Telegram 1.6; стратегия с TG 0 OK и ≥2 fail → rate 0.05.
