@@ -415,8 +415,7 @@ class HydraVpnService : VpnService() {
                 val err = SocksBridge.start(this, SocksBridge.DEFAULT_PORT)
                 if (err.isNotEmpty()) jlog("мост SOCKS не запустился: $err")
                 else jlog("мост Telegram: " + SocksBridge.status())
-                // MTProto/Go-мост не стартуем — на части прошивок bindSocket EPERM
-                try { SocksBridge.stop() } catch (_: Throwable) {}
+                // Go MTProto-мост не нужен (EPERM на bind) — только глушим, если вдруг был запущен
                 try { mobile.Mobile.stopTGBridge() } catch (_: Throwable) {}
             } else {
                 SocksBridge.stop()
