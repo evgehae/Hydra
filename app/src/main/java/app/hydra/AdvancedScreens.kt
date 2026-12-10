@@ -290,6 +290,7 @@ fun AdvancedScreen(
         }
         SettingSwitchRow("Мост Telegram",
             "Локальный MTProto-прокси (127.0.0.1). Идёт к Telegram напрямую по WebSocket, туннель не трогает. После включения переподключи VPN.",
+            tgBridge) {
             tgBridge = it
             prefs.tgBridge = it
             vpn.restartIfActive()

@@ -2,6 +2,9 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 76 — исправлена сборка
+- `AdvancedScreens.kt`: у переключателя «Мост Telegram» был пропущен аргумент `tgBridge) {` — из-за этого падал `compileReleaseKotlin` (патч 75).
+
 ## Патч 75 — откат 74b, мост Telegram напрямую
 - `gate.go`, `brain.go`: откат 74b (туннель рвался из-за TLS до api/web.telegram.org).
 - Мост: вместо SOCKS5 через VPN (приложение исключено из VPN) — Go MTProto-прокси напрямую, ссылка tg://proxy. `SocksBridge.kt` не используется.
