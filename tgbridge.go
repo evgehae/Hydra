@@ -29,6 +29,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -65,6 +66,10 @@ var tgb struct {
 	started  time.Time
 	active   int32 // atomic count of client connections
 }
+
+// TGBBindFD — если задан, вызывается на fd исходящего сокета моста до connect.
+// На Android: привязать fd к VPN Network, чтобы мост шёл через туннель (приложение исключено из VPN).
+var TGBBindFD func(fd int) bool
 
 // SetTGBridgeMode задаёт режим: "through", "ws_only", "auto". Пустая строка = through.
 func SetTGBridgeMode(m string) {
@@ -349,8 +354,29 @@ type tgbWS struct {
 
 var errTGBRedirect = errors.New("перенаправление вместо WebSocket")
 
+func tgbDialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{
+		Timeout: timeout,
+		Control: func(network, address string, c syscall.RawConn) error {
+			if TGBBindFD == nil {
+				return nil
+			}
+			var err error
+			cerr := c.Control(func(fd uintptr) {
+				if !TGBBindFD(int(fd)) {
+					err = errors.New("не удалось привязать сокет моста к VPN")
+				}
+			})
+			if cerr != nil {
+				return cerr
+			}
+			return err
+		},
+	}
+}
+
 func tgbDialWS(addr, host string, timeout time.Duration) (*tgbWS, error) {
-	d := &net.Dialer{Timeout: timeout}
+	d := tgbDialer(timeout)
 	conn, err := tls.DialWithDialer(d, "tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return nil, err
@@ -515,6 +541,8 @@ func tgbOpenWS(dc int, media bool) *tgbWS {
 			}
 			if errors.Is(err, errTGBRedirect) {
 				redirects++
+			} else if tries <= 3 {
+				Logf("   мост WS %s@%s: %v", host, target, err)
 			}
 		}
 	}
@@ -610,7 +638,7 @@ func tgbHandle(c net.Conn, secret []byte) {
 	}
 
 	// through / auto — запасной прямой TCP до DC
-	r, err := net.DialTimeout("tcp", net.JoinHostPort(ip, "443"), 7*time.Second)
+	r, err := tgbDialer(7 * time.Second).Dial("tcp", net.JoinHostPort(ip, "443"))
 	if err != nil {
 		tgbSay(name, "не доходит ни через WebSocket, ни напрямую ✘")
 		return

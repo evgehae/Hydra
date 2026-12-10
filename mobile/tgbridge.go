@@ -21,3 +21,22 @@ func TGBridgeStatus() string { return hydra.TGBridgeStatus() }
 
 // TGBridgePortActual — порт, на котором слушает мост (0 = выключен).
 func TGBridgePortActual() int { return hydra.TGBridgePortActual() }
+
+// TGBridgeBinder — Android передаёт реализацию, которая привязывает fd к VPN Network.
+type TGBridgeBinder interface {
+	BindFd(fd int32) bool
+}
+
+var tgbBinder TGBridgeBinder
+
+// SetTGBridgeBinder регистрирует привязку исходящих сокетов моста к VPN.
+func SetTGBridgeBinder(b TGBridgeBinder) {
+	tgbBinder = b
+	if b == nil {
+		hydra.TGBBindFD = nil
+		return
+	}
+	hydra.TGBBindFD = func(fd int) bool {
+		return tgbBinder.BindFd(int32(fd))
+	}
+}

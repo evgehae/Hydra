@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.telephony.TelephonyManager
 import android.util.Log
+import java.io.FileDescriptor
 
 /**
  * Системный VPN-сервис: создаёт TUN-интерфейс и отдаёт его Go-ядру, которое
@@ -306,6 +307,37 @@ class HydraVpnService : VpnService() {
 
     private fun cm() = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
 
+    /** Привязать fd исходящего сокета моста Telegram к VPN Network (трафик через туннель). */
+    private fun bindBridgeFdToVpn(fd: Int): Boolean {
+        if (fd < 0) return false
+        return try {
+            var vpn: Network? = null
+            for (n in cm().allNetworks) {
+                val c = cm().getNetworkCapabilities(n) ?: continue
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    vpn = n
+                    break
+                }
+            }
+            if (vpn == null) {
+                // туннель ещё не up — пусть идёт как обычно (снаружи); после up следующие соединения привяжутся
+                return true
+            }
+            // FileDescriptor из int fd (скрытый конструктор через reflection — надёжнее ParcelFileDescriptor)
+            val pfd = ParcelFileDescriptor.adoptFd(fd)
+            try {
+                vpn.bindSocket(pfd.fileDescriptor)
+                true
+            } finally {
+                // detach: не закрываем fd — им владеет Go
+                pfd.detachFd()
+            }
+        } catch (t: Throwable) {
+            jlog("мост bind fd=$fd: ${t.message}")
+            false
+        }
+    }
+
     /** Перезапуск ядра без остановки службы и без сброса «хочу VPN». */
     private fun startVpnSafe(why: String) {
         try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
@@ -380,10 +412,19 @@ class HydraVpnService : VpnService() {
         try {
             if (prefs.tgBridge) {
                 try { mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode) } catch (_: Throwable) {}
+                // Исходящие сокеты моста привязываем к VPN Network (приложение исключено из VPN)
+                try {
+                    mobile.Mobile.setTGBridgeBinder(object : mobile.TGBridgeBinder {
+                        override fun bindFd(fd: Int): Boolean = bindBridgeFdToVpn(fd)
+                    })
+                } catch (t: Throwable) { jlog("мост binder: ${t.message}") }
                 val err = mobile.Mobile.startTGBridge(prefs.tgBridgeSecret)
                 if (err.isNotEmpty()) jlog("мост Telegram не запустился: $err")
                 else jlog("мост Telegram: " + try { mobile.Mobile.tgBridgeStatus() } catch (_: Throwable) { "ok" })
-            } else mobile.Mobile.stopTGBridge()
+            } else {
+                try { mobile.Mobile.setTGBridgeBinder(null) } catch (_: Throwable) {}
+                mobile.Mobile.stopTGBridge()
+            }
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
             (prefs.channel == "auto" && prefs.cellWifiActive(curWifiPrint()))
@@ -1459,6 +1500,7 @@ private fun effectiveProtocol(): String {
     }
 
     override fun onDestroy() {
+        try { mobile.Mobile.setTGBridgeBinder(null) } catch (_: Throwable) {}
         try { LocalDnsServer.stop() } catch (_: Exception) {}
         jlog("служба: уничтожена")
         unregisterScreenReceiver()
