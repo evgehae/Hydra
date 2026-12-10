@@ -275,6 +275,9 @@ func MediaPathWeak() bool {
 	if ytAttempts < 2 {
 		return false
 	}
+	if ytBytes >= 64*1024 {
+		return false // патч 72: данные от YouTube идут — пустые запасные соединения не считаем сбоем
+	}
 	if ytBad >= 2 {
 		return true
 	}
