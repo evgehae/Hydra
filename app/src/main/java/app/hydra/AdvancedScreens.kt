@@ -316,7 +316,7 @@ fun AdvancedScreen(
                     vpn.restartIfActive()
                 }
             )
-            val st = try { mobile.Mobile.tGBridgeStatus() } catch (_: Throwable) { "—" }
+            val st = try { mobile.Mobile.tgBridgeStatus() } catch (_: Throwable) { "—" }
             Text(st, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             OutlinedButton(onClick = { openTgBridgeProxy(ctx, prefs) }, modifier = Modifier.fillMaxWidth()) {

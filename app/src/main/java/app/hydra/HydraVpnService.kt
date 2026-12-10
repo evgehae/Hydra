@@ -382,7 +382,7 @@ class HydraVpnService : VpnService() {
                 try { mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode) } catch (_: Throwable) {}
                 val err = mobile.Mobile.startTGBridge(prefs.tgBridgeSecret)
                 if (err.isNotEmpty()) jlog("мост Telegram не запустился: $err")
-                else jlog("мост Telegram: " + try { mobile.Mobile.tGBridgeStatus() } catch (_: Throwable) { "ok" })
+                else jlog("мост Telegram: " + try { mobile.Mobile.tgBridgeStatus() } catch (_: Throwable) { "ok" })
             } else mobile.Mobile.stopTGBridge()
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||

@@ -8,7 +8,7 @@ import android.widget.Toast
 /** Открывает в Telegram окно «Подключить прокси» с адресом моста. */
 fun openTgBridgeProxy(ctx: Context, prefs: Prefs) {
     val port = try {
-        val p = mobile.Mobile.tGBridgePortActual()
+        val p = mobile.Mobile.tgBridgePortActual()
         if (p > 0) p else 1449
     } catch (_: Throwable) {
         1449
