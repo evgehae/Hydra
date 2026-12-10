@@ -2,6 +2,18 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 74c — рабочий SOCKS5-мост для Telegram
+MTProto/Go-мост (74) на части Android даёт `bindSocket EPERM` — исходящие не попадали в туннель.
+Новый путь:
+- `SocksBridge.kt` — локальный **SOCKS5** на 127.0.0.1:1449 (запасные порты 1450/1080/…).
+- Исходящие сокеты: `VPN Network.getSocketFactory().createSocket()` — трафик **через туннель**, без bind fd.
+- Deep-link: `tg://socks?server=127.0.0.1&port=…` (не MTProto-secret).
+- Пока мост включён — ServiceGate для TG не рвёт colo (как в 74).
+- Go MTProto-мост не стартует; файл `tgbridge.go` можно не трогать.
+
+Почему SOCKS, не MTProto: проще, нативный в Telegram, достаточно TCP до DC (на HEL DC✔).
+Почему не «генератор прокси в облаке»: цель — гонять уже поднятый WARP-туннель, а не чужой сервер.
+
 ## Патч 74 — мост Telegram (оба режима)
 - `tgbridge.go`: локальный MTProto-прокси на 127.0.0.1 (порт 1449, при занятости — 1450/1080/9050/10808).
   Трафик Telegram → мост → WebSocket `kwsN.web.telegram.org/apiws` (обфускация), запасной путь — прямой TCP до DC.

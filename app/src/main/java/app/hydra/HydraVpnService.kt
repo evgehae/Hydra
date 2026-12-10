@@ -408,22 +408,19 @@ class HydraVpnService : VpnService() {
         handler.postDelayed(statusUpdater, 3000)
         val prefs = Prefs(this)
         prefs.migrate()
-        // Патч 74: мост Telegram живёт вместе со службой VPN
+        // Патч 74c: SOCKS5-мост Telegram на Kotlin — исходящие через VPN Network.socketFactory
         try {
+            SocksBridge.vpnNetwork = { SocksBridge.findVpnNetwork(cm()) }
             if (prefs.tgBridge) {
-                try { mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode) } catch (_: Throwable) {}
-                // Исходящие сокеты моста привязываем к VPN Network (приложение исключено из VPN)
-                try {
-                    mobile.Mobile.setTGBridgeBinder(object : mobile.TGBridgeBinder {
-                        override fun bindFd(fd: Int): Boolean = bindBridgeFdToVpn(fd)
-                    })
-                } catch (t: Throwable) { jlog("мост binder: ${t.message}") }
-                val err = mobile.Mobile.startTGBridge(prefs.tgBridgeSecret)
-                if (err.isNotEmpty()) jlog("мост Telegram не запустился: $err")
-                else jlog("мост Telegram: " + try { mobile.Mobile.tgBridgeStatus() } catch (_: Throwable) { "ok" })
+                val err = SocksBridge.start(this, SocksBridge.DEFAULT_PORT)
+                if (err.isNotEmpty()) jlog("мост SOCKS не запустился: $err")
+                else jlog("мост Telegram: " + SocksBridge.status())
+                // MTProto/Go-мост не стартуем — на части прошивок bindSocket EPERM
+                try { SocksBridge.stop() } catch (_: Throwable) {}
+                try { mobile.Mobile.stopTGBridge() } catch (_: Throwable) {}
             } else {
-                try { mobile.Mobile.setTGBridgeBinder(null) } catch (_: Throwable) {}
-                mobile.Mobile.stopTGBridge()
+                SocksBridge.stop()
+                try { mobile.Mobile.stopTGBridge() } catch (_: Throwable) {}
             }
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
@@ -1485,6 +1482,7 @@ private fun effectiveProtocol(): String {
         try { cm().bindProcessToNetwork(null); boundNet = null } catch (t: Throwable) { }
         handler.removeCallbacksAndMessages(null)
         try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        try { SocksBridge.stop() } catch (_: Throwable) {}
         try { mobile.Mobile.stopTGBridge() } catch (t: Throwable) { }
         closeTun()
         stopSelf()
@@ -1500,6 +1498,7 @@ private fun effectiveProtocol(): String {
     }
 
     override fun onDestroy() {
+        try { SocksBridge.stop() } catch (_: Throwable) {}
         try { mobile.Mobile.setTGBridgeBinder(null) } catch (_: Throwable) {}
         try { LocalDnsServer.stop() } catch (_: Exception) {}
         jlog("служба: уничтожена")
@@ -1514,6 +1513,7 @@ private fun effectiveProtocol(): String {
             val pp = Prefs(this)
             if (pp.useRoot && !pp.wantConnected) Thread { try { RootHelper.disableKillSwitch() } catch (_: Throwable) { } }.start()
         } catch (_: Throwable) { }
+        try { SocksBridge.stop() } catch (_: Throwable) {}
         try { mobile.Mobile.stopTGBridge() } catch (t: Throwable) { }
         closeTun()
         super.onDestroy()

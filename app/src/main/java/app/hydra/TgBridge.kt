@@ -5,18 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 
-/** Открывает в Telegram окно «Подключить прокси» с адресом моста. */
+/**
+ * Открывает в Telegram добавление SOCKS5-прокси на локальный мост.
+ * Формат: tg://socks?server=127.0.0.1&port=…
+ * (без secret — это SOCKS, не MTProto)
+ */
 fun openTgBridgeProxy(ctx: Context, prefs: Prefs) {
-    val port = try {
-        val p = mobile.Mobile.tgBridgePortActual()
-        if (p > 0) p else 1449
-    } catch (_: Throwable) {
-        1449
-    }
-    val link = "tg://proxy?server=127.0.0.1&port=$port&secret=dd${prefs.tgBridgeSecret}"
+    val port = SocksBridge.port().takeIf { it > 0 } ?: SocksBridge.DEFAULT_PORT
+    val link = "tg://socks?server=127.0.0.1&port=$port"
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (t: Throwable) {
-        Toast.makeText(ctx, "Telegram не найден", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, "Telegram не найден. Добавь SOCKS5 вручную: 127.0.0.1:$port", Toast.LENGTH_LONG).show()
     }
 }
