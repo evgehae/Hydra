@@ -376,6 +376,15 @@ class HydraVpnService : VpnService() {
         handler.postDelayed(statusUpdater, 3000)
         val prefs = Prefs(this)
         prefs.migrate()
+        // Патч 74: мост Telegram живёт вместе со службой VPN
+        try {
+            if (prefs.tgBridge) {
+                try { mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode) } catch (_: Throwable) {}
+                val err = mobile.Mobile.startTGBridge(prefs.tgBridgeSecret)
+                if (err.isNotEmpty()) jlog("мост Telegram не запустился: $err")
+                else jlog("мост Telegram: " + try { mobile.Mobile.tGBridgeStatus() } catch (_: Throwable) { "ok" })
+            } else mobile.Mobile.stopTGBridge()
+        } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
             (prefs.channel == "auto" && prefs.cellWifiActive(curWifiPrint()))
         forceType = when (prefs.channel) {
@@ -419,7 +428,7 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setIPv6(prefs.ipv6 || Ext.wantV6(this))
             mobile.Mobile.setIpMode(Ext.ipMode(this))
             Priors.load(this)
-            mobile.Mobile.setServiceGate(prefs.tgGate)
+            mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.tgBridge)
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
@@ -1098,7 +1107,7 @@ private fun effectiveProtocol(): String {
                     }
                 }
                 // Патч 69: YT✔ + TG✘ тоже критично (раньше в особом режиме смотрели только YouTube → залипание на HEL).
-                val tgGateOn = try { prefs.tgGate } catch (_: Throwable) { true }
+                val tgGateOn = try { prefs.tgGate && !prefs.tgBridge } catch (_: Throwable) { true }
                 val serviceCritical = when {
                     inSpecial -> ytDead || mediaZombie || (tgGateOn && tgDead)
                     ytGateOn && tgGateOn -> ytDead || mediaZombie || tgDead
@@ -1435,6 +1444,7 @@ private fun effectiveProtocol(): String {
         try { cm().bindProcessToNetwork(null); boundNet = null } catch (t: Throwable) { }
         handler.removeCallbacksAndMessages(null)
         try { mobile.Mobile.stopTunnel() } catch (t: Throwable) { }
+        try { mobile.Mobile.stopTGBridge() } catch (t: Throwable) { }
         closeTun()
         stopSelf()
     }
@@ -1462,6 +1472,7 @@ private fun effectiveProtocol(): String {
             val pp = Prefs(this)
             if (pp.useRoot && !pp.wantConnected) Thread { try { RootHelper.disableKillSwitch() } catch (_: Throwable) { } }.start()
         } catch (_: Throwable) { }
+        try { mobile.Mobile.stopTGBridge() } catch (t: Throwable) { }
         closeTun()
         super.onDestroy()
     }

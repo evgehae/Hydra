@@ -113,6 +113,39 @@ class Prefs(ctx: Context) {
     /** ТВ/приставка: leanback. */
     fun isLeanback(): Boolean = isTv
 
+    /** Патч 74: мост Telegram (локальный MTProto-прокси). */
+    var tgBridge: Boolean
+        get() = sp.getBoolean("tg_bridge", false)
+        set(v) { sp.edit().putBoolean("tg_bridge", v).apply() }
+
+    /** Секрет моста: создаётся один раз, чтобы прокси в Telegram не приходилось добавлять заново. */
+    val tgBridgeSecret: String
+        get() {
+            sp.getString("tg_bridge_secret", null)?.let { return it }
+            val b = ByteArray(16)
+            java.security.SecureRandom().nextBytes(b)
+            val s = b.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            sp.edit().putString("tg_bridge_secret", s).apply()
+            return s
+        }
+
+    /**
+     * Режим моста:
+     *  through — WebSocket + запасной TCP до DC (через текущий туннель)
+     *  ws_only — только WebSocket (агрессивнее, больше хостов)
+     *  auto    — как through, с более частыми повторными попытками WS
+     */
+    var tgBridgeMode: String
+        get() = sp.getString("tg_bridge_mode", "through") ?: "through"
+        set(v) {
+            val m = when (v.lowercase()) {
+                "ws_only", "ws", "websocket" -> "ws_only"
+                "auto" -> "auto"
+                else -> "through"
+            }
+            sp.edit().putString("tg_bridge_mode", m).apply()
+        }
+
     var tgGate: Boolean
         get() = sp.getBoolean("tg_gate", !isTv)   // на ТВ Telegram нет — проверка по умолчанию выключена
         set(v) { sp.edit().putBoolean("tg_gate", v).apply() }

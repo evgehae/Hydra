@@ -159,6 +159,8 @@ fun AdvancedScreen(
     var parallel by remember { mutableStateOf(prefs.parallel) }
     var ipv6 by remember { mutableStateOf(prefs.ipv6) }
     var tgGate by remember { mutableStateOf(prefs.tgGate) }
+    var tgBridge by remember { mutableStateOf(prefs.tgBridge) }
+    var tgBridgeMode by remember { mutableStateOf(prefs.tgBridgeMode) }
     var useRoot by remember { mutableStateOf(prefs.useRoot) }
     var stabilityMode by remember { mutableStateOf(prefs.stabilityMode) }
     var autoHeal by remember { mutableStateOf(prefs.autoHeal) }
@@ -285,6 +287,41 @@ fun AdvancedScreen(
             prefs.quicForce = it
             if (!it) prefs.clearQuicBlocks()
             try { mobile.Mobile.setBlockQuic(it) } catch (_: Throwable) { }
+        }
+        SettingSwitchRow("Мост Telegram",
+            "Локальный MTProto-прокси для Telegram. Туннель и YouTube не меняются. Пока мост включён, из-за Telegram дата-центр и стратегия не переключаются.", tgBridge) {
+            tgBridge = it
+            prefs.tgBridge = it
+            vpn.restartIfActive()
+        }
+        if (tgBridge) {
+            val modeLabel = when (tgBridgeMode) {
+                "ws_only" -> "только WebSocket"
+                "auto" -> "авто"
+                else -> "через VPN + запасной TCP"
+            }
+            SettingRow(
+                "Режим моста",
+                subtitle = "through — WS + TCP; ws_only — только WebSocket (сильнее обфускация); auto — как through с повторными попытками",
+                value = modeLabel,
+                onClick = {
+                    val next = when (tgBridgeMode) {
+                        "through" -> "ws_only"
+                        "ws_only" -> "auto"
+                        else -> "through"
+                    }
+                    tgBridgeMode = next
+                    prefs.tgBridgeMode = next
+                    try { mobile.Mobile.setTGBridgeMode(next) } catch (_: Throwable) {}
+                    vpn.restartIfActive()
+                }
+            )
+            val st = try { mobile.Mobile.tGBridgeStatus() } catch (_: Throwable) { "—" }
+            Text(st, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            OutlinedButton(onClick = { openTgBridgeProxy(ctx, prefs) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Добавить прокси в Telegram")
+            }
         }
         SettingSwitchRow(stringResource(R.string.adv_tg), stringResource(R.string.adv_tg_sub), tgGate) {
             tgGate = it
