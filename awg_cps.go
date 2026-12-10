@@ -119,7 +119,7 @@ func AWGPrefix(sig string, jc, jmin, jmax int, i1, i2, i3, i4, i5 string) [][]by
 // GenerateClientI1 — CPS I1 для нового слота. Патч 73: настоящий QUIC Initial (1250 байт, как в рабочем
 // стороннем конфиге) вместо заголовка с неверной длиной и случайным хвостом в 320–400 байт.
 func GenerateClientI1() string {
-	names := []string{"www.microsoft.com", "www.vk.com", "ya.ru", "www.ozon.ru"}
+	names := []string{"www.microsoft.com", "cdn.jsdelivr.net", "www.google.com", "www.apple.com", "www.vk.com", "ya.ru", "www.ozon.ru"}
 	rb := make([]byte, 1)
 	_, _ = rand.Read(rb)
 	buf, err := BuildFakeQUICInitial(names[int(rb[0])%len(names)], 1250)
