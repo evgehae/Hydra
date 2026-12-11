@@ -12,6 +12,7 @@
 package hydra
 
 import (
+	"context"
 	"bufio"
 	"crypto/aes"
 	"crypto/cipher"
@@ -357,6 +358,15 @@ var errTGBRedirect = errors.New("перенаправление вместо Web
 func tgbDialer(timeout time.Duration) *net.Dialer {
 	return &net.Dialer{
 		Timeout: timeout,
+		// Патч 78: у Go на Android нет resolv.conf (ищет DNS на 127.0.0.1:53) — задаём серверы сами.
+		Resolver: &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 2 * time.Second}
+			c, err := d.DialContext(ctx, "tcp", "77.88.8.8:53")
+			if err != nil {
+				c, err = d.DialContext(ctx, "tcp", "8.8.8.8:53")
+			}
+			return c, err
+		}},
 		Control: func(network, address string, c syscall.RawConn) error {
 			if TGBBindFD == nil {
 				return nil
@@ -377,7 +387,7 @@ func tgbDialer(timeout time.Duration) *net.Dialer {
 
 func tgbDialWS(addr, host string, timeout time.Duration) (*tgbWS, error) {
 	d := tgbDialer(timeout)
-	conn, err := tls.DialWithDialer(d, "tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	conn, err := tls.DialWithDialer(d, "tcp4", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if err != nil {
 		return nil, err
 	}
@@ -523,10 +533,6 @@ func tgbOpenWS(dc int, media bool) *tgbWS {
 
 	redirects, tries := 0, 0
 	addrs := []string{tgbWebIP, ""}
-	if mode == "ws_only" || mode == "auto" {
-		// в агрессивных режимах сначала DNS-имена, потом известный IP
-		addrs = []string{"", tgbWebIP}
-	}
 
 	for _, addr := range addrs {
 		for _, host := range hosts {
@@ -541,7 +547,7 @@ func tgbOpenWS(dc int, media bool) *tgbWS {
 			}
 			if errors.Is(err, errTGBRedirect) {
 				redirects++
-			} else if tries <= 3 {
+			} else {
 				Logf("   мост WS %s@%s: %v", host, target, err)
 			}
 		}
