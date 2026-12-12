@@ -198,7 +198,7 @@ object AiDns {
         for (p in builtin + remote + own) if (p.id !in dead || p.custom) map[p.id] = p
         providers = map.values.toList()
         geminiExtOn = Ext.bool(ctx, "gemini_ext")
-        customLines = sp(ctx).getString("ov_custom", "") ?: ""
+        customLines = withAppFallback(ctx, sp(ctx).getString("ov_custom", "") ?: "")
         loadStatics(ctx)
     }
 
@@ -1312,6 +1312,13 @@ object AiDns {
 
     @Volatile private var customLines: String = ""
 
+    /** Патч 83 (эксперимент): приложение 4PDA ходит на app.4pda.to:993 и получает 451 по стране выхода WARP.
+     *  Отвечаем на это имя адресом-пустышкой, чтобы приложение сразу получило отказ и перешло на запасной appbk.4pda.to:443
+     *  (через прокси из пакета). Включается вместе с «4PDA — через hosts»; выключил переключатель — вернётся как было. */
+    private fun withAppFallback(ctx: Context, s: String): String = try {
+        if (hostsMode(ctx, "4pda") && "4pda" in enabledServices(ctx)) (s + "\napp.4pda.to=127.0.0.1").trim() else s
+    } catch (_: Throwable) { s }
+
     private fun pushToCore(text: String): Int = try {
         val full = (text + "\n" + customLines).trim()
         mobile.Mobile.setDnsOverrides(full).toInt()
@@ -1454,7 +1461,7 @@ object AiDns {
         }
         // свои домены (эксперимент): строим отдельно, не мешают встроенным сервисам
         val cust = buildCustom(ctx, probes, pinned)
-        customLines = cust.first.joinToString("\n")
+        customLines = withAppFallback(ctx, cust.first.joinToString("\n"))
         sp(ctx).edit().putString("ov_custom", customLines).putString("ov_custom_routes", cust.second.joinToString(",")).apply()
         if (ov.text.isBlank() && customLines.isBlank()) return ApplyOut(null, false, "Ни один сервис сейчас не открывается ни на одном сервере.")
         val old = proxyRoutes(ctx).toSet()
@@ -1911,7 +1918,7 @@ object AiDns {
     fun applyToBuilder(ctx: Context, b: android.net.VpnService.Builder, log: (String) -> Unit): Int {
         if (statics.isEmpty()) loadStatics(ctx)
         geminiExtOn = Ext.bool(ctx, "gemini_ext")
-        customLines = sp(ctx).getString("ov_custom", "") ?: ""
+        customLines = withAppFallback(ctx, sp(ctx).getString("ov_custom", "") ?: "")
         val text = overrideText(ctx)
         if (text.isBlank() && customLines.isBlank()) {
             clearCoreOverrides()
