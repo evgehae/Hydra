@@ -328,6 +328,12 @@ object AiDns {
             Ext.setBool(ctx, "hosts_4pda", false)
             sp(ctx).edit().putBoolean("hosts_4pda_off_v1", true).apply()
         }
+        // Патч 81: Smart DNS (Перевал и др.) отдавал для 4PDA настоящие адреса Cloudflare, а через WARP сайт видит РФ.
+        // Рабочий путь: прокси вне РФ из встроенного пакета (hosts), поэтому включаем его один раз.
+        if (!sp(ctx).getBoolean("hosts_4pda_on_v2", false)) {
+            Ext.setBool(ctx, "hosts_4pda", true)
+            sp(ctx).edit().putBoolean("hosts_4pda_on_v2", true).apply()
+        }
         cur = cur.filter { id -> services.any { it.id == id } }.toSet()
         return cur
     }
@@ -533,7 +539,7 @@ object AiDns {
 
     private fun looksLikeProxy(ip: String, baseline: Set<String>, svcId: String = ""): Boolean {
         if (svcId == "supercell" && isAws(ip)) return false
-        if (svcId == "4pda" && isStub(ip)) return false
+        if (svcId == "4pda" && (isStub(ip) || isSharedRange(ip) || ip.contains(':'))) return false
         if (ip in baseline) return false
         if (ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("127.") || ip == "0.0.0.0") return false
         if (ip.startsWith("172.")) {
@@ -738,14 +744,10 @@ object AiDns {
 45.155.204.190 developerprofiles-pa.googleapis.com
 37.230.192.51 developerprofiles-pa.googleapis.com
 
-# 4PDA (геоблок)
-103.27.157.38 4pda.to
-103.27.157.38 www.4pda.to
-103.27.157.38 4pda.ws
-103.27.157.38 4pda.ru
-103.27.157.38 s.4pda.to
-103.27.157.38 cdn.4pda.to
-103.27.157.38 appbk.4pda.to
+# 4PDA (геоблок): прокси bezmezhau, выход вне РФ. Напрямую у МТС не открывается, только через туннель.
+143.20.64.55 4pda.to
+143.20.64.55 www.4pda.to
+143.20.64.55 appbk.4pda.to
 """
 
     private fun httpGetText(url: String): String? = try {
@@ -1035,6 +1037,8 @@ object AiDns {
                 slowUsed = true   // медленным прокси даём вторую попытку с большим таймаутом (один раз на провайдера)
                 chk = httpsCheck(ip, svc.probeDomain, slow = true)
             }
+            // Патч 81: прокси 4PDA закрыт у оператора напрямую (МТС), но доступен через туннель — прямая проверка ему не показатель
+            if (svc.id == "4pda" && proxy && (chk == Check.NO_CONN || chk == Check.TLS_FAIL)) chk = Check.OPEN
             var loc: String? = null
             // 4PDA: страну НЕ проверяем — проверка идёт напрямую (из РФ) и всегда видит RU; настоящие адреса Cloudflare пойдут через туннель
             if (proxy && chk == Check.OPEN && (svc.id == "chatgpt" || svc.id == "claude")) loc = traceLoc(ip, svc.probeDomain)
@@ -1243,7 +1247,7 @@ object AiDns {
                 }
                 // оставляем только живые адреса (как делает AISprut: «рабочих 28 из 47»)
                 val uniq = raw.values.flatten().distinct()
-                val aliveRes = parMap(uniq) { ip -> tcpAlive(ip, svc.ports) }
+                val aliveRes = parMap(uniq) { ip -> if (svc.id == "4pda") !isSharedRange(ip) && !ip.contains(':') else tcpAlive(ip, svc.ports) }
                 val alive = HashSet<String>()
                 uniq.forEachIndexed { i, ip -> if (aliveRes[i] == true) alive.add(ip) }
                 val map = LinkedHashMap<String, List<String>>()
@@ -1420,7 +1424,7 @@ object AiDns {
     }
 
     /** «Через hosts»: адреса сервиса берутся прямо из hosts-пакетов, без DNS-серверов (для игр Supercell включено по умолчанию). */
-    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell")
+    fun hostsMode(ctx: Context, svcId: String): Boolean = Ext.bool(ctx, "hosts_$svcId", svcId == "supercell" || svcId == "4pda")
     fun setHostsMode(ctx: Context, svcId: String, v: Boolean) = Ext.setBool(ctx, "hosts_$svcId", v)
 
     @Volatile private var lastAiRestart = 0L

@@ -173,7 +173,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         }
         SettingSwitchRow(
             "4PDA — через hosts",
-            subtitle = "Обычно выкл. 4PDA должен идти через Smart DNS (Перевал), как ИИ. Hosts включай только если DNS не находит прокси.",
+            subtitle = "Включено по умолчанию: 4PDA идёт через прокси вне РФ (143.20.64.55). Адрес встроен в пакет; приложение 4PDA и браузер должны идти через туннель.",
             checked = tick.let { AiDns.hostsMode(ctx, "4pda") }
         ) { v ->
             AiDns.setHostsMode(ctx, "4pda", v)
