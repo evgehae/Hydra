@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val a = intent.action ?: return
+        NetworkWake.register(context)
         val ok = a == Intent.ACTION_BOOT_COMPLETED ||
             a == Intent.ACTION_MY_PACKAGE_REPLACED ||
             a == "android.intent.action.QUICKBOOT_POWERON" ||

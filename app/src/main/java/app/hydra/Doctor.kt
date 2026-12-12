@@ -234,12 +234,22 @@ fun diagnose(
                 "HomeScreen.kt (предупреждение); HydraVpnService.kt")
         }
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
-            add("D26", 2, "Система может убить VPN в фоне",
-                "приложение не исключено из оптимизации батареи",
-                "Xiaomi/HyperOS агрессивно закрывает фоновые приложения, и VPN отваливается.",
-                "Дополнительно → «Разрешить работу в фоне», затем «Автозапуск (Xiaomi)».",
-                "SystemInfo.kt; BootReceiver.kt")
+        // Патч 80: на HyperOS «Без ограничений» в настройках батареи и исключение Android из Doze — разные переключатели,
+        // поэтому одно «не исключено» не повод пугать. Смотрим, убивали ли процесс на самом деле.
+        val (kills, crashes) = exitCounts(ctx)
+        if (kills > 0 && !pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+            add("D26", 2, "Система убивала процесс Гидры",
+                "убито системой раз среди последних завершений: $kills; исключение Android из Doze не выдано",
+                "Менеджер питания (Xiaomi/HyperOS и ТВ-прошивки) закрывает фоновые приложения, и VPN отваливается.",
+                "«Разрешить работу в фоне» в Дополнительно (системное окно) и «Без ограничений» в настройках батареи — это два разных переключателя.",
+                "DiagExtra.kt: exitReasonsReport; BootReceiver.kt")
+        }
+        if (crashes > 0) {
+            add("D28", 2, "Процесс Гидры падал сам",
+                "падений среди последних завершений: $crashes (см. «причины завершения процесса» в отчёте)",
+                "Это не работа менеджера питания: вылет в самой Гидре или в ядре (Go).",
+                "Отправь отчёт целиком: в строке падения есть тип (Java или нативный краш).",
+                "DiagExtra.kt: exitReasonsReport; HydraApp.kt: last_crash.txt")
         }
     } catch (t: Throwable) { }
 

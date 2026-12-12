@@ -178,15 +178,20 @@ fun AdvancedScreen(
     var showLicenses by remember { mutableStateOf(false) }
 
     val openVpnSettings: () -> Unit = {
-        try { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (t: Throwable) { }
+        try { ctx.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (t: Throwable) {
+            TvHelp.give(ctx, TvHelp.alwaysOnCmd(ctx.packageName), "На этом устройстве нет экрана VPN. Команда для ADB скопирована:")
+        }
     }
     val openBattery: () -> Unit = {
         try {
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
         } catch (t: Throwable) {
-            try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) { }
+            try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (t2: Throwable) {
+                TvHelp.give(ctx, TvHelp.batteryCmd(ctx.packageName), "На этом устройстве нет экрана батареи. Команда для ADB скопирована:")
+            }
         }
     }
+    val isMiui = try { ctx.packageManager.getPackageInfo("com.miui.securitycenter", 0); true } catch (t: Throwable) { false }
     val openAutostart: () -> Unit = {
         try {
             ctx.startActivity(
@@ -441,7 +446,7 @@ fun AdvancedScreen(
         }
         SettingRow(stringResource(R.string.btn_always_on), onClick = openVpnSettings)
         SettingRow(stringResource(R.string.btn_battery), onClick = openBattery)
-        SettingRow(stringResource(R.string.btn_autostart_xiaomi), onClick = openAutostart)
+        if (isMiui) SettingRow(stringResource(R.string.btn_autostart_xiaomi), onClick = openAutostart)
         NoteText(stringResource(R.string.kill_info))
 
         SectionLabel("Root и стабильность")

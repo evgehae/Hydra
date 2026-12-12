@@ -499,7 +499,7 @@ func LearnFromImportedConf(mem *Memory, nk, conf string) int {
 			},
 		})
 	}
-	for range 3 {
+	for range 1 {
 		for _, s := range gen {
 			mem.RecordGenes(nk, s, true)
 			mem.Record(nk, s.ID, true, 80*time.Millisecond)
@@ -596,7 +596,6 @@ func (e *Engine) ensurePool(nk string) {
 	}
 	if sum < 3 {
 		Logf("🧬 мало рабочих стратегий (%d) — придумываю запас", sum)
-		e.grow(nk)
 		e.grow(nk)
 		growMu.Lock()
 		lastGrowAt[nk] = time.Now()

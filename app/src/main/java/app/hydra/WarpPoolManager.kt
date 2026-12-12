@@ -223,12 +223,18 @@ class WarpPoolManager(
         maintainJob?.cancel()
         maintainJob = scope.launch(Dispatchers.IO) {
             if (firstDelayMs > 0) delay(firstDelayMs)
+            var calmPasses = 0
             while (isActive && prefs.specialWarpMode) {
                 try {
                     maintainOnce(onProgress)
                 } catch (_: Throwable) { }
                 val min = prefs.specialWarpCheckMin.coerceIn(0, 30)
-                delay(if (min <= 0) 180_000L else min * 60_000L)
+                val baseMs = if (min <= 0) 180_000L else min * 60_000L
+                // Патч 79: пока все запасные слоты зелёные, опрашиваем реже (×2, ×4), при первом красном — снова в обычном темпе.
+                // Раньше 4 пробных движка каждые 3 мин держали радио и трафик без остановки (отчёт 11.12, МТС).
+                val calm = try { entries.isNotEmpty() && entries.none { it.redStreak > 0 } } catch (_: Throwable) { false }
+                calmPasses = if (calm) minOf(calmPasses + 1, 2) else 0
+                delay(minOf(baseMs * (1L shl calmPasses), 30 * 60_000L))
             }
         }
     }

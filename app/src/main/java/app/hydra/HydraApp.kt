@@ -14,6 +14,7 @@ class HydraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         try { mobile.Mobile.incidentInit(filesDir.absolutePath) } catch (_: Throwable) { }
+        NetworkWake.register(this)
         // умное обслуживание: списки, приоритеты операторов, автопоиск обхода ИИ — сразу при запуске приложения
         Thread {
             try {

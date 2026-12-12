@@ -114,12 +114,52 @@ private fun missingSplitApps(ctx: Context, prefs: Prefs): List<String> {
     }.sorted()
 }
 
+/** Патч 80: почему умирал процесс (Android 11+, ApplicationExitInfo). Без этого «убила система» и «упало само» не отличить. */
+private fun exitName(r: Int): String = when (r) {
+    1 -> "сам завершился"; 2 -> "убит сигналом (система/диспетчер памяти)"; 3 -> "нехватка памяти"
+    4 -> "краш Java/Kotlin"; 5 -> "краш нативного кода (Go/ядро)"; 6 -> "ANR (завис)"
+    9 -> "чрезмерное потребление ресурсов"; 10 -> "пользователь (смахнул/остановил)"; 11 -> "пользователь остановил приложение"
+    12 -> "умер зависимый процесс"; 13 -> "другая причина (часто агрессивный менеджер питания)"
+    14 -> "заморожен/убит фризером"; 15 -> "изменено состояние пакета"; 16 -> "обновление пакета"
+    else -> "код $r"
+}
+
+private fun exitList(ctx: Context): List<android.app.ApplicationExitInfo> = try {
+    if (Build.VERSION.SDK_INT < 30) emptyList()
+    else (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getHistoricalProcessExitReasons(ctx.packageName, 0, 8)
+} catch (t: Throwable) { emptyList() }
+
+/** (убито системой, упало само) среди последних завершений процесса. */
+fun exitCounts(ctx: Context): Pair<Int, Int> {
+    val l = exitList(ctx)
+    val kills = l.count { it.reason in intArrayOf(2, 3, 9, 13, 14) }
+    val crashes = l.count { it.reason in intArrayOf(4, 5, 6) }
+    return Pair(kills, crashes)
+}
+
+fun exitReasonsReport(ctx: Context): String {
+    if (Build.VERSION.SDK_INT < 30) return "причины завершения процесса: Android <11, система их не хранит\n"
+    val l = exitList(ctx)
+    if (l.isEmpty()) return "причины завершения процесса: записей нет\n"
+    val fmt = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+    val sb = StringBuilder("причины завершения процесса (последние, новые сверху):\n")
+    for (e in l) {
+        sb.append("  ").append(fmt.format(java.util.Date(e.timestamp))).append(' ').append(exitName(e.reason))
+            .append(", статус ").append(e.status).append(", память ").append(e.rss / 1024).append(" КБ")
+        val d = e.description
+        if (!d.isNullOrBlank()) sb.append(", ").append(d.take(120))
+        sb.append('\n')
+    }
+    return sb.toString()
+}
+
 fun permissionsReport(ctx: Context, prefs: Prefs): String {
     val sb = StringBuilder()
     try {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         sb.append("уведомления: ").append(if (Build.VERSION.SDK_INT >= 33) (if (hasPerm(ctx, android.Manifest.permission.POST_NOTIFICATIONS)) "разрешены" else "ЗАПРЕЩЕНЫ") else "не требуется (Android <13)").append('\n')
         sb.append("исключение из экономии батареи: ").append(pm.isIgnoringBatteryOptimizations(ctx.packageName)).append('\n')
+        sb.append(exitReasonsReport(ctx))
         sb.append("согласие на VPN выдано: ").append(VpnService.prepare(ctx) == null).append('\n')
         if (Build.VERSION.SDK_INT >= 26) sb.append("установка обновлений из приложения разрешена: ").append(ctx.packageManager.canRequestPackageInstalls()).append('\n')
         sb.append("ACCESS_WIFI_STATE (сигнал Wi-Fi): ").append(hasPerm(ctx, android.Manifest.permission.ACCESS_WIFI_STATE)).append('\n')
@@ -149,7 +189,8 @@ fun quickFindings(ctx: Context, prefs: Prefs): String {
             if (th >= 2) f += "⚠ устройство греется (статус $th): скорость и стабильность могут падать."
         }
         if (Build.VERSION.SDK_INT >= 33 && !hasPerm(ctx, android.Manifest.permission.POST_NOTIFICATIONS)) f += "⚠ уведомления запрещены: на новых Android это может мешать службе работать в фоне."
-        if (!(ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)) f += "⚠ Гидра не исключена из экономии батареи: ночью/в фоне система может останавливать VPN."
+        // Патч 80: предупреждаем только если систему реально замечали за убийством процесса (на HyperOS «Без ограничений» ≠ исключение из Doze)
+        if (!(ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName) && exitCounts(ctx).first > 0) f += "⚠ Систему замечали за остановкой процесса Гидры, а исключения из экономии батареи нет."
         if (VpnService.prepare(ctx) != null) f += "⛔ нет согласия на VPN: туннель не поднимется, пока не нажать «Разрешить» в окне системы."
         val miss = missingSplitApps(ctx, prefs)
         if (miss.isNotEmpty()) f += "⚠ выбранные для туннеля приложения не найдены: ${miss.joinToString(", ")} (не установлены или скрыты от Гидры)."
