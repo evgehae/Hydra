@@ -33,6 +33,18 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
     var enabledSvc by remember { mutableStateOf(AiDns.enabledServices(ctx)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    // Патч 84: статусы сервисов обновляются сами (проверка раз в ~20 с и сразу после изменения карты)
+    LaunchedEffect(on) {
+        var n = 0
+        while (true) {
+            if (on && !AiDns.scanRunning && (n % 14 == 0 || AiDns.liveOutdated(ctx))) {
+                withContext(Dispatchers.IO) { try { AiDns.refreshLive(ctx) } catch (_: Throwable) {} }
+            }
+            n++
+            tick++
+            delay(1500)
+        }
+    }
     var probes by remember { mutableStateOf<List<AiDns.ProviderProbe>>(emptyList()) }
     var customText by remember { mutableStateOf("") }
     var adv by remember { mutableStateOf(false) }
@@ -312,17 +324,18 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         ) { Text("Добавить") }
 
         SectionTitle("Мои сервисы")
-        NoteText("Включи только то, чем пользуешься: проверяются и держатся «горячими» только они. Если сервис вдруг не открылся — " +
-            "нажми «не открылось»: Гидра сразу переключит его на другой сервер, VPN не перезапускается.")
+        NoteText("✔ обход ок — адрес отвечает и страница открывается. Крутилка — идёт проверка или обновление, подожди. " +
+            "✘ — сервис не открывается: нажми «Сменить», Гидра возьмёт другой сервер без перезапуска VPN. " +
+            "Важно: ✔ не гарантирует, что приложение пустит по стране (например, Gemini может проверять и аккаунт).")
         val srvInfo = tick.let { AiDns.mappingText(ctx) }
         AiDns.services.forEach { svc ->
             val sOn = svc.id in enabledSvc
-            val cur = AiDns.currentServerTitle(ctx, svc.id)
+            val st = tick.let { AiDns.serviceStatus(ctx, svc.id) }
             Row(Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f)) {
                     SettingSwitchRow(
                         svc.title,
-                        subtitle = if (!sOn) "выключен" else if (cur.isNotBlank()) "сейчас: $cur" else "ещё не проверен",
+                        subtitle = if (!sOn) "выключен" else if (st.hint.isNotBlank() && st.level != 0) st.label + "\n" + st.hint else st.label,
                         checked = sOn
                     ) { v ->
                         enabledSvc = if (v) enabledSvc + svc.id else enabledSvc - svc.id
@@ -330,15 +343,24 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
                         if (on) AiDns.refreshAsync(ctx) { m -> status = m; tick++ }
                     }
                 }
-                if (sOn && on) TextButton(
-                    onClick = { AiDns.reportBroken(ctx, svc.id) { m -> status = m; tick++ } },
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) { Text("не открылось") }
+                if (sOn && on) {
+                    when (st.level) {
+                        0 -> Text("✔", color = Color(0xFF43A047), style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 18.dp))
+                        1 -> CircularProgressIndicator(strokeWidth = 2.dp,
+                            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 18.dp).size(22.dp))
+                        else -> TextButton(
+                            onClick = { AiDns.reportBroken(ctx, svc.id) { m -> status = m; tick++ } },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFE53935)),
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) { Text("✘ Сменить") }
+                    }
+                }
             }
         }
         if (srvInfo.isBlank()) NoteText("Карта пока пуста — нажми «Найти лучший».")
-        TextButton(onClick = { AiDns.clearSkip(ctx); status = "Список «не открылось» очищен"; tick++ },
-            modifier = Modifier.padding(horizontal = 8.dp)) { Text("Сбросить «не открылось»") }
+        TextButton(onClick = { AiDns.clearSkip(ctx); status = "Отметки о нерабочих серверах сброшены"; tick++ },
+            modifier = Modifier.padding(horizontal = 8.dp)) { Text("Сбросить отметки о нерабочих серверах") }
         NoteText("4PDA открывается через прокси с нероссийским выходом (его подбирает Гидра, как для ИИ). Telegram, YouTube и др. подмены DNS не требуют. " +
             "Приложения ИИ, игр и 4PDA попадают в туннель сами. Браузеры добавь вручную.")
 

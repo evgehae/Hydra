@@ -1709,6 +1709,40 @@ object AiDns {
     @Volatile var lastChecked: Set<String> = emptySet()
     private val failStreak = HashMap<String, Int>()
 
+    // ─── Патч 84: понятный статус каждого сервиса для экрана «DNS и обход ИИ» ──────────────
+
+    /** level: 0 — обход ок, 1 — ждём/обновляется, 2 — не работает. */
+    data class SvcStatus(val level: Int, val label: String, val hint: String)
+
+    @Volatile var svcLive: Map<String, Boolean> = emptyMap()
+    @Volatile var svcLiveAt: Long = 0L
+
+    /** Живая проверка всех включённых сервисов (адрес из карты + TLS + страница без блока страны). */
+    fun refreshLive(ctx: Context) {
+        val sample = try { JSONObject(sp(ctx).getString("ov_sample", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        val en = enabledServices(ctx)
+        val ids = services.filter { sample.has(it.id) && it.id in en }
+        if (ids.isEmpty()) { svcLive = emptyMap(); svcLiveAt = System.currentTimeMillis(); return }
+        val res = parMap(ids.map { it.id }) { id ->
+            val svc = services.first { it.id == id }
+            checkOpen(svc, sample.optString(id)) == Check.OPEN
+        }
+        svcLive = ids.mapIndexed { i, s -> s.id to (res[i] == true) }.toMap()
+        svcLiveAt = System.currentTimeMillis()
+    }
+
+    /** Карта изменилась после последней живой проверки — пора перепроверить. */
+    fun liveOutdated(ctx: Context): Boolean = svcLiveAt < sp(ctx).getLong("ov_ts", 0L)
+
+    fun serviceStatus(ctx: Context, svcId: String): SvcStatus {
+        if (scanRunning) return SvcStatus(1, "обход: обновляется ${scanDone}/${scanTotal}…", "")
+        val cur = currentServerTitle(ctx, svcId)
+        if (cur.isBlank()) return SvcStatus(1, "обход: ждёт проверки", "нажми «Найти лучший»")
+        val ok = svcLive[svcId] ?: return SvcStatus(1, "обход: проверяется… · $cur", "")
+        return if (ok) SvcStatus(0, "обход ок · $cur", "")
+        else SvcStatus(2, "обход не работает · $cur", "нажми «Сменить»: Гидра возьмёт другой сервер")
+    }
+
     fun quickHealth(ctx: Context): Health {
         val sample = try { JSONObject(sp(ctx).getString("ov_sample", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
         val ids = services.filter { sample.has(it.id) && it.id != "4pda" }.take(6)
