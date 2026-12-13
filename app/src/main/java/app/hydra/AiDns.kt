@@ -654,7 +654,7 @@ object AiDns {
     }
 
     /** Встроенный hosts-пакет: Supercell + Gemini (рабочие IP GeoHide/сторонние) + 4PDA.
-     *  Gemini: 45.155.204.190 / 37.230.192.51 — проверенные ретрансляторы; не трогаем youtube/accounts. */
+     *  Gemini: robinfrontend-pa → 194.110.174.114 (проверено через туннель 13.12); старые 45.155.204.190 / 37.230.192.51 мертвы и убраны; не трогаем youtube/accounts. */
     private const val BUILTIN_PACK = """# Supercell
 62.233.36.83 game.brawlstarsgame.com
 62.233.36.84 game.brawlstarsgame.com
@@ -673,76 +673,7 @@ object AiDns {
 2.27.118.34 store.supercell.com
 
 # Google Gemini AI
-45.155.204.190 gemini.google
-37.230.192.51 gemini.google
-45.155.204.190 gemini.google.com
-37.230.192.51 gemini.google.com
-45.155.204.190 bard.google.com
-37.230.192.51 bard.google.com
-45.155.204.190 aistudio.google.com
-37.230.192.51 aistudio.google.com
-45.155.204.190 ai.google.dev
-37.230.192.51 ai.google.dev
-45.155.204.190 notebooklm.google.com
-37.230.192.51 notebooklm.google.com
-45.155.204.190 notebooklm.google
-37.230.192.51 notebooklm.google
-45.155.204.190 notebook.google.com
-37.230.192.51 notebook.google.com
-45.155.204.190 makersuite.google.com
-37.230.192.51 makersuite.google.com
-45.155.204.190 generativelanguage.googleapis.com
-37.230.192.51 generativelanguage.googleapis.com
-45.155.204.190 alkalimakersuite-pa.clients6.google.com
-37.230.192.51 alkalimakersuite-pa.clients6.google.com
-45.155.204.190 alkalicore-pa.clients6.google.com
-37.230.192.51 alkalicore-pa.clients6.google.com
-45.155.204.190 geminiweb-pa.clients6.google.com
-37.230.192.51 geminiweb-pa.clients6.google.com
-45.155.204.190 geminiweb-pa.clients.google.com
-37.230.192.51 geminiweb-pa.clients.google.com
-45.155.204.190 webchannel-alkalimakersuite-pa.clients6.google.com
-37.230.192.51 webchannel-alkalimakersuite-pa.clients6.google.com
-45.155.204.190 aisandbox-pa.googleapis.com
-37.230.192.51 aisandbox-pa.googleapis.com
-45.155.204.190 aitestkitchen.withgoogle.com
-37.230.192.51 aitestkitchen.withgoogle.com
-45.155.204.190 generativeai.google
-37.230.192.51 generativeai.google
-45.155.204.190 deepmind.google
-37.230.192.51 deepmind.google
-45.155.204.190 deepmind.com
-37.230.192.51 deepmind.com
-45.155.204.190 labs.google
-37.230.192.51 labs.google
-45.155.204.190 labs.google.com
-37.230.192.51 labs.google.com
-45.155.204.190 jules.google
-37.230.192.51 jules.google
-45.155.204.190 jules.google.com
-37.230.192.51 jules.google.com
-45.155.204.190 stitch.withgoogle.com
-37.230.192.51 stitch.withgoogle.com
-45.155.204.190 opal.google
-37.230.192.51 opal.google
-45.155.204.190 opal.google.com
-37.230.192.51 opal.google.com
-45.155.204.190 opal.withgoogle.com
-37.230.192.51 opal.withgoogle.com
-45.155.204.190 lookerstudio.google.com
-37.230.192.51 lookerstudio.google.com
-45.155.204.190 datastudio.google.com
-37.230.192.51 datastudio.google.com
-45.155.204.190 robinfrontend-pa.googleapis.com
-37.230.192.51 robinfrontend-pa.googleapis.com
-45.155.204.190 proactivebackend-pa.googleapis.com
-37.230.192.51 proactivebackend-pa.googleapis.com
-45.155.204.190 daily-cloudcode-pa.googleapis.com
-37.230.192.51 daily-cloudcode-pa.googleapis.com
-45.155.204.190 appcatalyst.pa.googleapis.com
-37.230.192.51 appcatalyst.pa.googleapis.com
-45.155.204.190 developerprofiles-pa.googleapis.com
-37.230.192.51 developerprofiles-pa.googleapis.com
+194.110.174.114 robinfrontend-pa.googleapis.com
 
 # 4PDA (геоблок): прокси bezmezhau, выход вне РФ. Напрямую у МТС не открывается, только через туннель.
 143.20.64.55 4pda.to
@@ -1345,7 +1276,7 @@ object AiDns {
         "chatgpt" to listOf("com.openai.chatgpt"),
         "claude" to listOf("com.anthropic.claude"),
         "grok" to listOf("ai.x.grok", "ai.x.grom", "ai.x.grol"),
-        "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.notebooklm"),
+        "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.notebooklm", "com.google.android.googlequicksearchbox"),
         "copilot" to listOf("com.microsoft.copilot"),
         "perplexity" to listOf("ai.perplexity.app.android"),
         "supercell" to listOf("com.supercell.clashofclans", "com.supercell.brawlstars", "com.supercell.clashroyale", "com.supercell.squadbusters"),
