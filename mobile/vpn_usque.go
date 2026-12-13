@@ -342,7 +342,7 @@ func RelayCheck(ip, sni string) string {
 	if e == nil {
 		return "down"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 32*time.Second) // патч 86: 25 с очереди + 4 с проба
 	defer cancel()
 	rtt, _, err := e.RelayProbe(ctx, ip, sni)
 	if err != nil {
