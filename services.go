@@ -150,7 +150,21 @@ func (e *Engine) RelayProbe(ctx context.Context, ip, sni string) (time.Duration,
 	if dst == nil {
 		return 0, 0, fmt.Errorf("не IPv4: %s", ip)
 	}
-	if !e.svcMu.TryLock() {
+	// Патч 86: раньше «занято» возвращалось сразу, пока шла проверка сервисов (она длится 20–130 с), и карта обхода
+	// показывала не результат, а догадку. Теперь ждём очереди до 25 с; «занято» остаётся только если очередь так и не освободилась.
+	locked := false
+	for i := 0; i < 125; i++ {
+		if e.svcMu.TryLock() {
+			locked = true
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return 0, 0, fmt.Errorf("занято")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if !locked {
 		return 0, 0, fmt.Errorf("занято")
 	}
 	defer e.svcMu.Unlock()

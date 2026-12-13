@@ -368,5 +368,97 @@ func AppFlowReport() string {
 		}
 		fmt.Fprintf(&b, "  %s: %d КБ / %d КБ, SYN %d → SYN-ACK %d\n", flowLabel(r.k), r.f.rxB/1024, r.f.txB/1024, r.f.syn, r.f.synack)
 	}
+	b.WriteString(famReport(all))
+	return b.String()
+}
+
+// Патч 86: сводка по семействам имён. Список «по объёму» показывает только 8 самых тяжёлых адресов (на ТВ его целиком
+// занимали YouTube-сайт и обновление с GitHub), поэтому не было видно главного: доходило ли приложение до видео и картинок
+// (googlevideo, ytimg), до адресов Gemini и до дата-центров Telegram. «нет ни одного соединения» значит: приложение
+// туда даже не пыталось (имя не разрешилось, ушло мимо туннеля или приложение остановилось раньше).
+func famOf(k flowKey) string {
+	n := strings.ToLower(ipNames[k.ip])
+	switch {
+	case strings.Contains(n, "googlevideo"):
+		return "YouTube: видео (googlevideo)"
+	case strings.Contains(n, "ytimg") || strings.Contains(n, "ggpht") || strings.Contains(n, "yt3.") || strings.Contains(n, "yt4."):
+		return "YouTube: картинки (ytimg, ggpht)"
+	case strings.Contains(n, "youtube"):
+		return "YouTube: сайт и API"
+	case strings.Contains(n, "gemini") || strings.Contains(n, "bard") || strings.Contains(n, "alkali") ||
+		strings.Contains(n, "robinfrontend") || strings.Contains(n, "assistant-s3") || strings.Contains(n, "proactivebackend") ||
+		strings.Contains(n, "generativelanguage"):
+		return "Gemini и ассистент Google"
+	case strings.Contains(n, "4pda"):
+		return "4PDA"
+	case strings.Contains(n, "telegram") || n == "t.me":
+		return "Telegram"
+	case strings.Contains(n, "googleapis") || strings.HasSuffix(n, "google.com") || strings.Contains(n, "gstatic") ||
+		strings.Contains(n, "gvt1") || strings.Contains(n, "gvt2"):
+		return "прочие сервисы Google"
+	}
+	a, b, c := k.ip[0], k.ip[1], k.ip[2]
+	// MTProto Telegram ходит на адреса без DNS-имени
+	if (a == 149 && b == 154 && c >= 160 && c <= 175) || (a == 91 && b == 108 && ((c >= 4 && c <= 19) || (c >= 56 && c <= 59))) ||
+		(a == 185 && b == 76 && c == 151) {
+		return "Telegram"
+	}
+	return ""
+}
+
+type famAgg struct {
+	addrs, syn, synack, rst, empty int
+	rx, tx                         uint64
+}
+
+func famReport(all []flowRow) string {
+	agg := map[string]*famAgg{}
+	for _, r := range all {
+		if r.k.proto != 6 {
+			continue
+		}
+		name := famOf(r.k)
+		if name == "" {
+			continue
+		}
+		g := agg[name]
+		if g == nil {
+			g = &famAgg{}
+			agg[name] = g
+		}
+		g.addrs++
+		g.syn += r.f.syn
+		g.synack += r.f.synack
+		g.rst += r.f.rst
+		g.rx += r.f.rxB
+		g.tx += r.f.txB
+		// рукопожатие было, а данных нет (приёмный объём не больше самих SYN-ACK): пустые запасные соединения приложения
+		// или зависший TLS — различить помогает «отправлено»: у зависшего приложение успевает послать ClientHello
+		if r.f.synack > 0 && r.f.rxB <= uint64(r.f.synack)*64 {
+			g.empty++
+		}
+	}
+	var b strings.Builder
+	b.WriteString("по семействам имён (куда приложения реально дошли через туннель):\n")
+	must := []string{"YouTube: видео (googlevideo)", "YouTube: картинки (ytimg, ggpht)", "Gemini и ассистент Google", "Telegram"}
+	names := make([]string, 0, len(agg)+len(must))
+	for n := range agg {
+		names = append(names, n)
+	}
+	for _, m := range must {
+		if agg[m] == nil {
+			names = append(names, m)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		g := agg[n]
+		if g == nil {
+			fmt.Fprintf(&b, "  %s: нет ни одного соединения\n", n)
+			continue
+		}
+		fmt.Fprintf(&b, "  %s: адресов %d, SYN %d → SYN-ACK %d, RST %d, принято %d КБ, отправлено %d КБ, без данных %d\n",
+			n, g.addrs, g.syn, g.synack, g.rst, g.rx/1024, g.tx/1024, g.empty)
+	}
 	return b.String()
 }
