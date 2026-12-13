@@ -83,6 +83,8 @@ jobs:
           jarsigner -verify "Hydra-v${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
+
+        continue-on-error: true
         with:
           name: Hydra-release-apk
           retention-days: 1
