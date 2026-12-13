@@ -1221,7 +1221,7 @@ object AiDns {
                     hmap[d] = ips.take(4)
                 }
                 val hmain = hmap[svc.probeDomain] ?: hmap.values.firstOrNull()
-                if (hmain != null) {
+                if (hmain != null && !(svc.id == "gemini" && relayDead(hmain.first(), svc.probeDomain))) {
                     val mine = hmap.map { (d, ips) -> "$d=${ips.joinToString(",")}" }
                     lines.addAll(mine)
                     linesBySvc[svc.id] = mine
@@ -1723,11 +1723,28 @@ object AiDns {
         val en = enabledServices(ctx)
         val ids = services.filter { sample.has(it.id) && it.id in en }
         if (ids.isEmpty()) { svcLive = emptyMap(); svcLiveAt = System.currentTimeMillis(); return }
-        val res = parMap(ids.map { it.id }) { id ->
+        // Патч 85: реальный трафик идёт ЧЕРЕЗ туннель, а Гидра исключена из VPN — прямая проверка ретрансляторов
+        // (4PDA, hosts-пакеты) давала ложный ✘. Поэтому при поднятом туннеле смотрим TLS через него.
+        val direct = parMap(ids.map { it.id }) { id ->
             val svc = services.first { it.id == id }
-            checkOpen(svc, sample.optString(id)) == Check.OPEN
+            checkOpen(svc, sample.optString(id))
         }
-        svcLive = ids.mapIndexed { i, s -> s.id to (res[i] == true) }.toMap()
+        val prev = svcLive
+        svcLive = ids.mapIndexed { i, s ->
+            val d = direct[i] ?: Check.NO_CONN
+            var tun: Boolean? = null
+            var busy = false
+            if (s.tls) {
+                val r = try { mobile.Mobile.relayCheck(sample.optString(s.id), s.probeDomain) } catch (_: Throwable) { "down" }
+                if (r.startsWith("ok")) tun = true else if (r.startsWith("fail")) tun = false else if (r == "busy") busy = true
+            }
+            val ok = when {
+                busy -> prev[s.id] ?: (d == Check.OPEN)
+                tun != null -> tun && d != Check.BLOCKED
+                else -> d == Check.OPEN
+            }
+            s.id to ok
+        }.toMap()
         svcLiveAt = System.currentTimeMillis()
     }
 
@@ -1742,6 +1759,10 @@ object AiDns {
         return if (ok) SvcStatus(0, "обход ок · $cur", "")
         else SvcStatus(2, "обход не работает · $cur", "нажми «Сменить»: Гидра возьмёт другой сервер")
     }
+
+    /** Патч 85: hosts-ретранслятор мёртв, если через туннель он не отдаёт TLS (при неподнятом туннеле считаем живым). */
+    private fun relayDead(ip: String, domain: String): Boolean =
+        try { mobile.Mobile.relayCheck(ip, domain).startsWith("fail") } catch (_: Throwable) { false }
 
     fun quickHealth(ctx: Context): Health {
         val sample = try { JSONObject(sp(ctx).getString("ov_sample", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }

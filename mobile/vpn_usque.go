@@ -334,6 +334,29 @@ func IncidentSnapshot() string {
 	return e.Snapshot()
 }
 
+// RelayCheck — патч 85: «ok …» / «busy» / «down» / «fail: …». TLS-проба до ip с SNI через туннель.
+func RelayCheck(ip, sni string) string {
+	vpnMu.Lock()
+	e := vpnEngine
+	vpnMu.Unlock()
+	if e == nil {
+		return "down"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	rtt, _, err := e.RelayProbe(ctx, ip, sni)
+	if err != nil {
+		switch err.Error() {
+		case "занято":
+			return "busy"
+		case "туннель не подключён":
+			return "down"
+		}
+		return "fail: " + err.Error()
+	}
+	return "ok " + rtt.String()
+}
+
 // ServiceCheck проверяет через действующий туннель доступность Telegram и других сервисов.
 func ServiceCheck() string {
 	vpnMu.Lock()

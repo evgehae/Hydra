@@ -136,3 +136,23 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 	}
 	return b.String()
 }
+
+var errRelayDown = fmt.Errorf("туннель не подключён")
+
+// RelayProbe — патч 85: TLS-проба до ip с заданным SNI ЧЕРЕЗ действующий туннель (для проверки hosts-ретрансляторов,
+// которые у оператора напрямую закрыты). Ошибка errRelayDown — туннеля нет; «занято» — идёт ServiceCheck.
+func (e *Engine) RelayProbe(ctx context.Context, ip, sni string) (time.Duration, int, error) {
+	d, _ := e.active.Load().(*attemptDev)
+	if d == nil || e.Status().State != "up" {
+		return 0, 0, errRelayDown
+	}
+	dst := net.ParseIP(ip).To4()
+	if dst == nil {
+		return 0, 0, fmt.Errorf("не IPv4: %s", ip)
+	}
+	if !e.svcMu.TryLock() {
+		return 0, 0, fmt.Errorf("занято")
+	}
+	defer e.svcMu.Unlock()
+	return d.tlsProbeTo(ctx, dst, sni, 4*time.Second)
+}

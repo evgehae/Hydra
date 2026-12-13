@@ -22,3 +22,6 @@ func EngineStatus() string { return "off||||" }
 
 
 func SpeedTest() string { return "туннель не подключён" }
+
+// RelayCheck — заглушка (патч 85).
+func RelayCheck(ip, sni string) string { return "down" }

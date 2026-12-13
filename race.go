@@ -679,7 +679,8 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 			// плановая ротация: только если путь уже долго жив и резерв свежий.
 			// Патч 24: минимум 10 мин жизни основного, не чаще раза в 5 мин —
 			// короткие флапы больше не тянут медиану вниз и не провоцируют ротацию «каждые 20 с».
-			if e.cfg.Rotate && sb != nil && sbBad == 0 && bad == 0 && e.cfg.Mem != nil {
+			// Патч 85: ротация только на резерв того же транспорта (07:08 wg → h3: у МТС падали YouTube-медиа и WhatsApp)
+			if e.cfg.Rotate && sb != nil && sbBad == 0 && bad == 0 && e.cfg.Mem != nil && p.s.Transport == sb.s.Transport {
 				ttl := e.cfg.Mem.FlowTTLRotate(nk) // уже ≥ 10 мин
 				lim := ttl * 7 / 10
 				if lim < 10*time.Minute {
