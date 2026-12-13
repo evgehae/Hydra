@@ -1730,21 +1730,26 @@ object AiDns {
             checkOpen(svc, sample.optString(id))
         }
         val prev = svcLive
-        svcLive = ids.mapIndexed { i, s ->
+        // Патч 86: «занято» (ядро как раз проверяет сервисы) — это НЕ «не работает» и НЕ «работает».
+        // Раньше при «занято» бралась прямая проверка: для 4PDA прокси напрямую закрыт → красный ✘, хотя через туннель тема
+        // открывалась; для Gemini прямая проверка проходила → зелёный ✔ без всякой проверки через туннель.
+        // Теперь «занято» = «неизвестно»: остаётся прежний статус или крутилка «проверяется».
+        val live = HashMap<String, Boolean>()
+        ids.forEachIndexed { i, s ->
             val d = direct[i] ?: Check.NO_CONN
-            var tun: Boolean? = null
-            var busy = false
-            if (s.tls) {
-                val r = try { mobile.Mobile.relayCheck(sample.optString(s.id), s.probeDomain) } catch (_: Throwable) { "down" }
-                if (r.startsWith("ok")) tun = true else if (r.startsWith("fail")) tun = false else if (r == "busy") busy = true
-            }
-            val ok = when {
-                busy -> prev[s.id] ?: (d == Check.OPEN)
-                tun != null -> tun && d != Check.BLOCKED
+            val r: String? = if (s.tls) {
+                try { mobile.Mobile.relayCheck(sample.optString(s.id), s.probeDomain) } catch (_: Throwable) { "down" }
+            } else null
+            val v: Boolean? = when {
+                r == null -> d == Check.OPEN
+                r.startsWith("ok") -> d != Check.BLOCKED
+                r.startsWith("fail") -> false
+                r == "busy" -> prev[s.id]
                 else -> d == Check.OPEN
             }
-            s.id to ok
-        }.toMap()
+            if (v != null) live[s.id] = v
+        }
+        svcLive = live
         svcLiveAt = System.currentTimeMillis()
     }
 
@@ -1756,7 +1761,9 @@ object AiDns {
         val cur = currentServerTitle(ctx, svcId)
         if (cur.isBlank()) return SvcStatus(1, "обход: ждёт проверки", "нажми «Найти лучший»")
         val ok = svcLive[svcId] ?: return SvcStatus(1, "обход: проверяется… · $cur", "")
-        return if (ok) SvcStatus(0, "обход ок · $cur", "")
+        val okHint = if (svcId == "gemini")
+            "Адрес жив, но приложение Gemini проверяет страну ещё и по аккаунту Google / Google Play — отсюда это не видно." else ""
+        return if (ok) SvcStatus(0, "обход ок · $cur", okHint)
         else SvcStatus(2, "обход не работает · $cur", "нажми «Сменить»: Гидра возьмёт другой сервер")
     }
 
