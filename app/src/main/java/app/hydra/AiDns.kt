@@ -1369,6 +1369,15 @@ object AiDns {
 
     data class ApplyOut(val ov: OvResult?, val needRestart: Boolean, val message: String)
 
+    /** Маршруты «мимо туннеля», зашитые в текущий TUN (заполняется при сборке TUN). */
+    @Volatile private var tunRoutes: Set<String> = emptySet()
+
+    /** Можно ли сейчас без вреда пересоздать TUN: экран погашен и это не ТВ. */
+    private fun quietForRestart(ctx: Context): Boolean = try {
+        if (Prefs(ctx).isLeanback()) false
+        else !(ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+    } catch (_: Throwable) { false }
+
     /**
      * Построить карту из результатов проверки, сохранить, сразу отдать ядру («на горячую», без перезапуска VPN).
      * VPN перезапускаем только если ни один адрес сервиса не исключён из туннеля И прошло больше часа с прошлого перезапуска:
@@ -1395,7 +1404,9 @@ object AiDns {
         customLines = withAppFallback(ctx, cust.first.joinToString("\n"))
         sp(ctx).edit().putString("ov_custom", customLines).putString("ov_custom_routes", cust.second.joinToString(",")).apply()
         if (ov.text.isBlank() && customLines.isBlank()) return ApplyOut(null, false, "Ни один сервис сейчас не открывается ни на одном сервере.")
-        val old = proxyRoutes(ctx).toSet()
+        // Патч 88: сравниваем с маршрутами, которые реально стоят в текущем TUN (а не с прошлой сохранённой картой):
+        // иначе отложенный перезапуск терялся, а новые адреса навсегда оставались «неисключёнными».
+        val old = if (tunRoutes.isNotEmpty()) tunRoutes else proxyRoutes(ctx).toSet()
         saveHostBase(ctx, ov)
         storeOverrides(ctx, ov)
         pushToCore(ov.text)
@@ -1403,7 +1414,9 @@ object AiDns {
         val uncovered = ov.bySvc.any { (_, ips) -> ips.isNotEmpty() && ips.none { it in old } }
         val now = System.currentTimeMillis()
         // Патч 42: ручной выбор сервера применяем сразу (force) — иначе новые адреса не попадали в маршруты «мимо туннеля» до часа
-        val restart = uncovered && (force || now - lastAiRestart > 3600_000L)
+        // Патч 88: авто-перезапуск рвал все живые соединения YouTube/Telegram раз в ~1 ч (отчёты 13.12). Теперь: не чаще раза
+        // в 6 ч, только при погашенном экране, на ТВ никогда. Не успели — адрес просто идёт через туннель, ничего не ломается.
+        val restart = uncovered && (force || (now - lastAiRestart > 6 * 3600_000L && quietForRestart(ctx)))
         if (restart) lastAiRestart = now
         val miss = if (ov.missing.isEmpty()) "" else " Не открылось: " + services.filter { it.id in ov.missing }.joinToString { it.title } + "."
         return ApplyOut(ov, restart, "Обход: " + services.filter { it.id in ov.info.keys }.joinToString(" · ") { it.title + " → " + ov.info[it.id] } + "." + miss)
@@ -1921,6 +1934,7 @@ object AiDns {
         }
         if (clearOurPrivateDns(ctx)) log("Обход ИИ: сбросил системный частный DNS нашего сервера (он отключал интернет в VPN)")
         val n = pushToCore(text)
+        tunRoutes = try { proxyRoutes(ctx).toSet() } catch (_: Throwable) { emptySet() }
         var k = 0
         if (Build.VERSION.SDK_INT >= 33) {
             for (ip in proxyRoutes(ctx).distinct()) {

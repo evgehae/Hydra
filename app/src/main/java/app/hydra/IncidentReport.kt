@@ -157,7 +157,7 @@ fun incidentSection(): String {
     val tail = incs.takeLast(30)
     if (tail.isNotEmpty()) {
         sb.append("\nпоследние инциденты (полностью, со снимками ядра):\n")
-        tail.forEach { sb.append("  ").append(it.raw.take(900)).append('\n') }
+        tail.forEach { sb.append("  ").append(it.raw.take(2600)).append('\n') }
     }
     sb.append("=== конец раздела инцидентов ===\n")
     return sb.toString()

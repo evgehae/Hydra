@@ -61,7 +61,7 @@ func Incident(kind, format string, a ...any) {
 	inc.mu.Unlock()
 
 	Logf("‼ [%s] %s", kind, msg)
-	line := time.Now().Format("2006-01-02 15:04:05") + " [" + kind + "] " + truncStr(strings.ReplaceAll(strings.TrimSpace(msg), "\n", " ⏎ "), 1400) + "\n"
+	line := time.Now().Format("2006-01-02 15:04:05") + " [" + kind + "] " + truncStr(strings.ReplaceAll(strings.TrimSpace(msg), "\n", " ⏎ "), 3400) + "\n"
 	inc.mu.Lock()
 	defer inc.mu.Unlock()
 	if inc.f == nil {
@@ -125,7 +125,7 @@ func (e *Engine) Snapshot() string {
 	if e.cfg.Mem != nil {
 		fmt.Fprintf(&b, " | в конце очереди (штраф): %s", e.cfg.Mem.deadList(e.cfg.NetKey()))
 	}
-	fmt.Fprintf(&b, " | приложения: %s", truncStr(strings.ReplaceAll(AppFlowReport(), "\n", " ⏎ "), 700))
+	fmt.Fprintf(&b, " | приложения: %s", truncStr(strings.ReplaceAll(appFlowBrief(), "\n", " ⏎ "), 2200))
 	return b.String()
 }
 

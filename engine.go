@@ -94,6 +94,7 @@ type Engine struct {
 	tunDead chan struct{}
 	once    sync.Once
 	soft    atomic.Bool
+	guard   staleGuard // Патч 88: соединения прошлого запуска ядра получают RST (см. staleflows.go)
 	softUntil     time.Time // патч 48: когда закончится автоматический режим «любой дата-центр»
 	blockedRounds int       // патч 48: сколько кругов подряд все адреса вели в запрещённые дата-центры
 
@@ -215,8 +216,13 @@ func (e *Engine) readTunLoop() (done bool) {
 		}
 		if e.cfg.DropV6 && n > 0 && buf[0]>>4 == 6 {
 			if r := buildICMPv6Unreach(buf[:n]); r != nil {
+				atomic.AddInt64(&v6Unreach, 1)
 				e.tun.Write(r) // приложение сразу получит отказ и перейдёт на IPv4
 			}
+			continue
+		}
+		if r := e.guard.check(buf[:n]); r != nil {
+			e.tun.Write(r) // мёртвое соединение прошлого запуска: RST / «порт недоступен», приложение сразу откроет новое
 			continue
 		}
 		if r := noteAppOut(buf[:n]); r != nil {

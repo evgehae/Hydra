@@ -464,8 +464,10 @@ class WarpPoolManager(
      * Результат пишется в слот; красные слоты потом чистятся обычным правилом (2 красных подряд → удалить и заменить новым).
      * @param maxN сколько слотов опросить за проход (по умолчанию 2: бережём батарею и трафик).
      */
-    suspend fun probeReserves(maxN: Int = 4, onProgress: (String) -> Unit = {}) {
+    suspend fun probeReserves(maxN: Int = 4, force: Boolean = false, onProgress: (String) -> Unit = {}) {
         if (!prefs.specialWarpMode || !prefs.wantConnected || probing) return
+        // Патч 88: на ТВ и слабых устройствах (912 МБ ОЗУ у Changhong) серии пробных движков каждые ~3 мин убивали процесс
+        if (!force && lowResources()) return
         // Патч 71: пока основной туннель не поднят, запасные не опрашиваем (не мешаем поиску и не красим их зря)
         val mainUp = try { mobile.Mobile.engineStatus().startsWith("up") } catch (_: Throwable) { false }
         if (!mainUp) return
@@ -494,6 +496,14 @@ class WarpPoolManager(
         }
         if (n > 0) onProgress("Опрошено запасных: $n")
     }
+
+    /** ТВ-приставка или мало памяти: фоновые пробные движки здесь только мешают основному туннелю. */
+    private fun lowResources(): Boolean = try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        prefs.isLeanback() || am.isLowRamDevice || mi.totalMem < 2_500L * 1024 * 1024
+    } catch (_: Throwable) { false }
 
     /** Разбор ответа ядра: "R|yt|tg|rtt|colo|strategy|msg" (R: 1 — подключился, 0 — нет, ? — не считать). */
     @Synchronized
@@ -618,7 +628,7 @@ class WarpPoolManager(
             }
 
             // 3б) патч 51: фоновый опрос запасных слотов отдельным движком (основной туннель не трогаем)
-            if (!manual) probeReserves(4, onProgress)
+            if (!manual) probeReserves(4, onProgress = onProgress)
 
             // 4) ядро должно работать на активном слоте
             val act = active

@@ -295,7 +295,7 @@ fun SpecialWarpScreen(
                 busy = true
                 scope.launch {
                     status = "Опрашиваю запасные в фоне…"
-                    pool.probeReserves(99) {
+                    pool.probeReserves(99, force = true) {
                         status = it
                         refresh()
                     }

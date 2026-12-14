@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,7 +37,14 @@ var (
 	flowMu  sync.Mutex
 	flowMap = map[flowKey]*flowStat{}
 	ipNames = map[[4]byte]string{}
+	// Патч 88: что приложения спрашивали у DNS по семействам имён (даже если до соединения дело не дошло).
+	dnsFam = map[string]*dnsFamStat{}
+	// Сколько раз приложению ответили «IPv6 недостижим» (оно после этого идёт по IPv4).
+	v6Unreach int64
 )
+
+// dnsFamStat — ответы DNS по семейству имён: сколько раз пришли адреса IPv4, IPv6 и сколько ответов были пустыми.
+type dnsFamStat struct{ a4, a6, empty int }
 
 const maxFlows = 1500
 
@@ -45,6 +53,8 @@ func ResetAppFlows() {
 	flowMu.Lock()
 	flowMap = map[flowKey]*flowStat{}
 	ipNames = map[[4]byte]string{}
+	dnsFam = map[string]*dnsFamStat{}
+	atomic.StoreInt64(&v6Unreach, 0)
 	flowMu.Unlock()
 }
 
@@ -161,7 +171,7 @@ func learnDNSNames(p []byte, ihl int) {
 	}
 	qd := int(binary.BigEndian.Uint16(d[4:]))
 	an := int(binary.BigEndian.Uint16(d[6:]))
-	if qd != 1 || an == 0 {
+	if qd != 1 {
 		return
 	}
 	i := 12
@@ -185,7 +195,13 @@ func learnDNSNames(p []byte, ihl int) {
 	if name == "" {
 		return
 	}
+	if an == 0 { // Патч 88: пустой ответ (NXDOMAIN, нет записей) — запоминаем по семейству имён
+		noteDNSFam(name, 0, 0, true)
+		return
+	}
 	i += 4
+	var n4, n6 int
+	defer func() { noteDNSFam(name, n4, n6, false) }()
 	for k := 0; k < an; k++ {
 		if i >= len(d) {
 			return
@@ -216,9 +232,32 @@ func learnDNSNames(p []byte, ihl int) {
 			}
 			ipNames[ip] = name
 			flowMu.Unlock()
+			n4++
+		} else if typ == 28 && rdl == 16 {
+			n6++
 		}
 		i += rdl
 	}
+}
+
+// noteDNSFam учитывает DNS-ответ по семейству имён (googlevideo, youtube, Telegram, Gemini…).
+func noteDNSFam(name string, v4, v6 int, empty bool) {
+	fam := famOfName(name)
+	if fam == "" {
+		return
+	}
+	flowMu.Lock()
+	g := dnsFam[fam]
+	if g == nil {
+		g = &dnsFamStat{}
+		dnsFam[fam] = g
+	}
+	g.a4 += v4
+	g.a6 += v6
+	if empty {
+		g.empty++
+	}
+	flowMu.Unlock()
 }
 
 type flowRow struct {
@@ -377,7 +416,21 @@ func AppFlowReport() string {
 // (googlevideo, ytimg), до адресов Gemini и до дата-центров Telegram. «нет ни одного соединения» значит: приложение
 // туда даже не пыталось (имя не разрешилось, ушло мимо туннеля или приложение остановилось раньше).
 func famOf(k flowKey) string {
-	n := strings.ToLower(ipNames[k.ip])
+	if f := famOfName(ipNames[k.ip]); f != "" {
+		return f
+	}
+	a, b, c := k.ip[0], k.ip[1], k.ip[2]
+	// MTProto Telegram ходит на адреса без DNS-имени
+	if (a == 149 && b == 154 && c >= 160 && c <= 175) || (a == 91 && b == 108 && ((c >= 4 && c <= 19) || (c >= 56 && c <= 59))) ||
+		(a == 185 && b == 76 && c == 151) {
+		return "Telegram"
+	}
+	return ""
+}
+
+// famOfName — семейство по имени хоста (Патч 88: вынесено, чтобы учитывать и DNS-ответы без соединений).
+func famOfName(name string) string {
+	n := strings.ToLower(name)
 	switch {
 	case strings.Contains(n, "googlevideo"):
 		return "YouTube: видео (googlevideo)"
@@ -396,12 +449,6 @@ func famOf(k flowKey) string {
 	case strings.Contains(n, "googleapis") || strings.HasSuffix(n, "google.com") || strings.Contains(n, "gstatic") ||
 		strings.Contains(n, "gvt1") || strings.Contains(n, "gvt2"):
 		return "прочие сервисы Google"
-	}
-	a, b, c := k.ip[0], k.ip[1], k.ip[2]
-	// MTProto Telegram ходит на адреса без DNS-имени
-	if (a == 149 && b == 154 && c >= 160 && c <= 175) || (a == 91 && b == 108 && ((c >= 4 && c <= 19) || (c >= 56 && c <= 59))) ||
-		(a == 185 && b == 76 && c == 151) {
-		return "Telegram"
 	}
 	return ""
 }
@@ -460,5 +507,38 @@ func famReport(all []flowRow) string {
 		fmt.Fprintf(&b, "  %s: адресов %d, SYN %d → SYN-ACK %d, RST %d, принято %d КБ, отправлено %d КБ, без данных %d\n",
 			n, g.addrs, g.syn, g.synack, g.rst, g.rx/1024, g.tx/1024, g.empty)
 	}
+	// Патч 88: что приложения спрашивали у DNS. «имён нет» + «соединений нет» = приложение до этого шага не дошло;
+	// «ответы есть», а соединений нет = приложение получило адрес и не стало подключаться (IPv6? свой DNS? ошибка раньше).
+	if len(dnsFam) > 0 {
+		b.WriteString("DNS-ответы по семействам (адреса IPv4 / IPv6 / пустые ответы):\n")
+		dn := make([]string, 0, len(dnsFam))
+		for n := range dnsFam {
+			dn = append(dn, n)
+		}
+		sort.Strings(dn)
+		for _, n := range dn {
+			g := dnsFam[n]
+			fmt.Fprintf(&b, "  %s: A %d, AAAA %d, пустых %d\n", n, g.a4, g.a6, g.empty)
+		}
+	} else {
+		b.WriteString("DNS-ответы по семействам: приложения не спрашивали имена этих сервисов (или DNS идёт мимо туннеля)\n")
+	}
+	if r, q := atomic.LoadUint64(&staleRSTCount), atomic.LoadUint64(&staleQUICCount); r+q > 0 {
+		fmt.Fprintf(&b, "после перезапусков ядра сброшено старых соединений: TCP %d, QUIC %d (приложения открывают новые сразу)\n", r, q)
+	}
+	if v := atomic.LoadInt64(&v6Unreach); v > 0 {
+		fmt.Fprintf(&b, "IPv6: приложениям отправлено «недостижимо» %d раз (они сразу идут по IPv4)\n", v)
+	}
 	return b.String()
+}
+
+// appFlowBrief — отчёт о трафике приложений без длинного списка «по объёму»: в снимок инцидента важнее семейства имён и DNS.
+func appFlowBrief() string {
+	rep := AppFlowReport()
+	i := strings.Index(rep, "по объёму")
+	j := strings.Index(rep, "по семействам")
+	if i >= 0 && j > i {
+		return rep[:i] + rep[j:]
+	}
+	return rep
 }

@@ -103,7 +103,22 @@ class HydraVpnService : VpnService() {
         if (intent?.action == ACTION_STOP) {
             val src = intent.getStringExtra("src") ?: "неизвестно (система/другое приложение)"
             // «👤» — это действие человека или самой Гидры, а не сбой: в отчёте такие остановки не считаются поломкой
-            jlog((if (src.startsWith("авто") || src.startsWith("перезапуск") || src.startsWith("self-heal")) "🔁 плановый перезапуск: " else "👤 выключено пользователем: ") + src)
+            val planned = src.startsWith("авто") || src.startsWith("перезапуск") || src.startsWith("self-heal")
+            jlog((if (planned) "🔁 плановый перезапуск: " else "👤 выключено пользователем: ") + src)
+            // Патч 88: человек выключает VPN вскоре после перезапуска туннеля = почти наверняка «завис»; в отчёте не было
+            // ни снимка, ни журнала именно этих минут. Сохраняем их до остановки.
+            if (!planned) {
+                val since = System.currentTimeMillis() - lastHealAt
+                if (lastHealAt > 0L && since < 15 * 60_000L) {
+                    try {
+                        val snap = try { mobile.Mobile.incidentSnapshot() } catch (_: Throwable) { "" }
+                        val tail = try { mobile.Mobile.getJournal(40) } catch (_: Throwable) { "" }
+                        mobile.Mobile.incidentAdd("HANG_SUSPECT",
+                            "ручное выключение через ${since / 1000} с после «$lastHealReason» | $snap | журнал: " +
+                                tail.lines().takeLast(40).joinToString(" ⏎ ") { it.take(160) })
+                    } catch (_: Throwable) { }
+                }
+            }
         }
         goForeground(getString(R.string.notif_connecting))
         val prefs = Prefs(this)
@@ -784,17 +799,31 @@ private fun effectiveProtocol(): String {
         val op = cellOperator()
         if (forceCell && forceType == NetworkCapabilities.TRANSPORT_CELLULAR) return "cell:$op"
         return try {
-            var wifi: String? = null
-            var cell = false
+            // Патч 88: Wi-Fi «не проверена» (ещё без интернета) не должен становиться ключом сети: система в это время
+            // идёт по мобильной, а ядро начинало гонку и писало опыт не в ту сеть. Проверенная сеть важнее; если проверенных нет — как раньше.
+            var wifiAny: String? = null
+            var wifiOk: String? = null
+            var cellAny = false
+            var cellOk = false
             for (n in cm().allNetworks) {
                 val c = cm().getNetworkCapabilities(n) ?: continue
                 if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-                if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = wifiPrint(n)
-                if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) cell = true
+                val ok = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    val fp = wifiPrint(n)
+                    wifiAny = fp
+                    if (ok) wifiOk = fp
+                }
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    cellAny = true
+                    if (ok) cellOk = true
+                }
             }
             when {
-                wifi != null -> "wifi:$wifi"
-                cell -> "cell:$op"
+                wifiOk != null -> "wifi:$wifiOk"
+                cellOk -> "cell:$op"
+                wifiAny != null -> "wifi:$wifiAny"
+                cellAny -> "cell:$op"
                 else -> "default"
             }
         } catch (t: Throwable) {
@@ -802,14 +831,57 @@ private fun effectiveProtocol(): String {
         }
     }
 
+    /** Есть ли хоть одна проверенная сеть (не VPN). */
+    private fun anyUnderlyingValidated(): Boolean = try {
+        cm().allNetworks.any { n ->
+            val c = cm().getNetworkCapabilities(n)
+            c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    } catch (_: Throwable) { true }
+
     /** Системные уведомления о сетях: смена Wi-Fi ↔ мобильная доходит до ядра сразу.
      *  Патч: при смене типа сети (wifi↔cell) после debounce пересоздаём TUN — иначе YouTube/Telegram
      *  часто «зависают», пока не нажмёшь «Сменить конфиг» вручную. */
     private var lastNetKeySeen: String = ""
     private var netSwitchHealAt: Long = 0L
+    @Volatile private var lastHealAt: Long = 0L
+    @Volatile private var lastHealReason: String = ""
+    private var healedNetType: String = ""
+    private var netHealRunnable: Runnable? = null
+
+    private fun scheduleNetSwitchHeal(tries: Int) {
+        netHealRunnable?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            netHealRunnable = null
+            val nowKey = try { currentNetKey() } catch (_: Throwable) { "" }
+            val nowType = nowKey.substringBefore(":")
+            if (nowKey.isEmpty() || nowType == healedNetType) {
+                jlog("📶 сеть вернулась к прежнему типу ($nowKey) — TUN не трогаю")
+                return@Runnable
+            }
+            if (!anyUnderlyingValidated() && tries < 5) {
+                scheduleNetSwitchHeal(tries + 1) // сеть ещё не проверена — ждём до ~8 с
+                return@Runnable
+            }
+            val now = System.currentTimeMillis()
+            if (now - netSwitchHealAt < 8_000L) return@Runnable
+            netSwitchHealAt = now
+            val from = healedNetType
+            healedNetType = nowType
+            try {
+                performHeal("full", manual = false, reason = "network type switch $from → $nowKey")
+            } catch (t: Throwable) {
+                jlog("сеть: heal после смены не удался: ${t.message}")
+            }
+        }
+        netHealRunnable = r
+        handler.postDelayed(r, if (tries == 0) 2500L else 1500L)
+    }
     private fun watchNetwork() {
         if (netCallback != null) return
         lastNetKeySeen = try { currentNetKey() } catch (_: Throwable) { "" }
+        healedNetType = lastNetKeySeen.substringBefore(":")
         val req = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -829,18 +901,11 @@ private fun effectiveProtocol(): String {
                         prev.substringBefore(":") != key.substringBefore(":")
                     lastNetKeySeen = key
                     if (typeChanged) {
-                        val now = System.currentTimeMillis()
-                        if (now - netSwitchHealAt > 15_000L) {
-                            netSwitchHealAt = now
-                            jlog("📶 смена типа сети $prev → $key — через 2.5 с пересоздам TUN (стабильность YouTube/Telegram)")
-                            handler.postDelayed({
-                                try {
-                                    performHeal("full", manual = false, reason = "network type switch $prev → $key")
-                                } catch (t: Throwable) {
-                                    jlog("сеть: heal после смены не удался: ${t.message}")
-                                }
-                            }, 2500)
-                        }
+                        // Патч 88: смена сети часто «дребезжит» (пропала/появилась за секунды). Раньше TUN пересоздавался на каждый
+                        // скачок и дважды за 3 с. Теперь каждое событие сбрасывает ожидание, а пересоздание идёт, когда сеть
+                        // 2,5 с стабильна и проверена; если сеть вернулась к прежнему типу — не трогаем ничего.
+                        jlog("📶 смена типа сети $prev → $key — жду стабильности 2,5 с")
+                        scheduleNetSwitchHeal(0)
                     }
                 }, 300)
             }
@@ -1040,7 +1105,9 @@ private fun effectiveProtocol(): String {
                 val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram DC") }
                 var tgDropped = 0
                 val res = if (tgOk) raw.lineSequence().filter { l ->
-                    val bad = l.trim().startsWith("✘ Telegram DC")
+                    // Патч 88: api./web.telegram.org (TLS) приложению не нужны — оно ходит в дата-центры; при живом DC это справочно
+                    val t0 = l.trim()
+                    val bad = t0.startsWith("✘ Telegram DC") || t0.startsWith("✘ Telegram API") || t0.startsWith("✘ Telegram Web")
                     if (bad) tgDropped++
                     !bad
                 }.joinToString("\n") else raw
@@ -1262,6 +1329,8 @@ private fun effectiveProtocol(): String {
 
     private fun performHeal(level: String, manual: Boolean, reason: String) {
         val prefs = Prefs(this)
+        lastHealAt = System.currentTimeMillis()
+        lastHealReason = reason
         // Патч 47: автолечение не имеет права включить VPN, который пользователь выключил (фоновая проверка могла успеть
         // отправить performHeal уже после stopVpn), и два механизма не должны запускать лечение одновременно.
         if (!manual) {
