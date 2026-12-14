@@ -145,6 +145,9 @@ func buildStaleRST(pkt []byte, ihl int) []byte {
 		r[13] = 0x04
 	} else {
 		seq := binary.BigEndian.Uint32(t[4:])
+		if t[13]&0x01 != 0 { // FIN занимает один номер
+			payload++
+		}
 		binary.BigEndian.PutUint32(r[8:], seq+uint32(payload))
 		r[13] = 0x14
 	}

@@ -74,7 +74,10 @@ class WarpPoolManager(
                 else -> 0.2
             }
             val fresh = if (lastOk > 0 && System.currentTimeMillis() - lastOk < 15 * 60_000L) 0.5 else 0.0
-            return svc * 3 + ratio * 2 + rttScore + fresh
+            // Патч 89: слот, чей вход оказался в далёком дата-центре (HKG и т. п.), при прочих равных хуже ближнего:
+            // 07:24 14.12 активным был HKG с 240 мс, хотя рядом были рабочие HEL/FRA.
+            val far = if (colo.uppercase() in FAR_COLOS) 3.0 else 0.0
+            return svc * 3 + ratio * 2 + rttScore + fresh - far
         }
 
         fun statusColor(): String = when {
@@ -930,6 +933,7 @@ class WarpPoolManager(
     fun entry(id: String): Entry? = entries.firstOrNull { it.id == id }
 
     companion object {
+        val FAR_COLOS = setOf("HKG", "SIN", "NRT", "KIX", "ICN", "SYD", "MEL", "BOM", "DEL", "GRU", "LAX", "SJC", "SEA", "DFW", "ORD", "IAD", "EWR", "MIA", "ATL", "YYZ", "JNB")
         /** Слот, на котором ядро реально поднято сейчас (ставится в applyActiveToCore при старте туннеля). */
         @Volatile var appliedSlot: String = ""
 

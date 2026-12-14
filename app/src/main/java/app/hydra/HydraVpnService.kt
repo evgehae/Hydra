@@ -846,11 +846,13 @@ private fun effectiveProtocol(): String {
     private var lastNetKeySeen: String = ""
     private var netSwitchHealAt: Long = 0L
     @Volatile private var lastHealAt: Long = 0L
+    @Volatile private var lastNetEventAt: Long = 0L
     @Volatile private var lastHealReason: String = ""
     private var healedNetType: String = ""
     private var netHealRunnable: Runnable? = null
 
     private fun scheduleNetSwitchHeal(tries: Int) {
+        lastNetEventAt = System.currentTimeMillis()
         netHealRunnable?.let { handler.removeCallbacks(it) }
         val r = Runnable {
             netHealRunnable = null
@@ -942,11 +944,15 @@ private fun effectiveProtocol(): String {
         val msg = raw.split("|").getOrElse(4) { "" }
         if (msg.contains("дата-центр") || msg.startsWith("🔄") || msg.startsWith("⛔")) { connFailSince = 0L; return }
         val now = System.currentTimeMillis()
+        // Патч 89: ночью 01:04–06:03 шесть раз «слот не подключается» → полный перезапуск туннеля. Вина слота доказана,
+        // только если сеть при этом была: нет проверенной сети или она менялась меньше минуты назад — слот не наказываем.
+        if (!anyUnderlyingValidated() || now - lastNetEventAt < 60_000L) { connFailSince = 0L; return }
         if (connFailSince == 0L) { connFailSince = now; return }
         if (now - connFailSince > 150_000L && now - lastSlotSwitchAt > 180_000L) {
             lastSlotSwitchAt = now
             connFailSince = 0L
-            jlog("SPECIAL_POOL: слот не подключается 150 с — переключаюсь на следующий")
+            jlog("SPECIAL_POOL: слот не подключается 150 с — переключаюсь на следующий (статус ядра: ${raw.take(160)})")
+            try { mobile.Mobile.incidentAdd("SLOT_CONNECT_FAIL", "статус ядра: ${raw.take(300)} | " + mobile.Mobile.incidentSnapshot()) } catch (_: Throwable) { }
             val sw = WarpPoolHolder.get(applicationContext).onConnectFailure()
             if (sw) handler.post { performHeal("full", manual = false, reason = "special pool: слот не подключается") }
         }

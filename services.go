@@ -103,8 +103,10 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 			// Патч 39/70: YouTube media и Telegram API/Web — TLS с данными, не только SYN
 			rtt, n, perr := d.tlsProbeTo(ctx, tip, t.host, 3500*time.Millisecond)
 			if perr != nil && ctx.Err() == nil {
-				time.Sleep(300 * time.Millisecond)
-				rtt, n, perr = d.tlsProbeTo(ctx, tip, t.host, 3500*time.Millisecond)
+				time.Sleep(450 * time.Millisecond)
+				if ctx.Err() == nil { // Патч 89: не пробуем заново, если проверку уже отменили (смена туннеля)
+					rtt, n, perr = d.tlsProbeTo(ctx, tip, t.host, 4*time.Second)
+				}
 			}
 			if perr == nil {
 				okN++
