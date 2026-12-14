@@ -476,7 +476,7 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setIPv6(prefs.ipv6 || Ext.wantV6(this))
             mobile.Mobile.setIpMode(Ext.ipMode(this))
             Priors.load(this)
-            mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.tgBridge)
+            mobile.Mobile.setServiceGate(prefs.tgGate) // Патч 90: мост ходит мимо туннеля и не лечит выход, где молчат DC2/DC4
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
@@ -847,6 +847,7 @@ private fun effectiveProtocol(): String {
     private var netSwitchHealAt: Long = 0L
     @Volatile private var lastHealAt: Long = 0L
     @Volatile private var lastNetEventAt: Long = 0L
+    @Volatile private var lastTgHealAt: Long = 0L
     @Volatile private var lastHealReason: String = ""
     private var healedNetType: String = ""
     private var netHealRunnable: Runnable? = null
@@ -1107,8 +1108,10 @@ private fun effectiveProtocol(): String {
                     jlog("HEALTH_CHECK: проверка прервана (туннель сменился или идёт другая) — результат не учитываю")
                     return@Thread
                 }
-                // Telegram считается доступным, если ответил хотя бы один его дата-центр (DC2/DC4 часто молчат при живых DC1/3/5)
-                val tgOk = raw.lineSequence().any { it.trim().startsWith("✔ Telegram DC") }
+                // Патч 90: Telegram доступен, только если по-настоящему (MTProto) отвечают DC2 и DC4, где живёт большинство
+                // аккаунтов. Раньше хватало любого DC, и на HEL при молчащих DC2/DC4 карта показывала «TG ✔».
+                val tgLines = raw.lineSequence().map { it.trim() }.filter { it.contains("Telegram DC") }.toList()
+                val tgOk = tgLines.any { it.startsWith("✔ Telegram DC2") } && tgLines.any { it.startsWith("✔ Telegram DC4") }
                 var tgDropped = 0
                 val res = if (tgOk) raw.lineSequence().filter { l ->
                     // Патч 88: api./web.telegram.org (TLS) приложению не нужны — оно ходит в дата-центры; при живом DC это справочно
@@ -1160,8 +1163,7 @@ private fun effectiveProtocol(): String {
                     return@Thread
                 }
                 // Патч 71: Telegram мёртв только если не отвечает ни один дата-центр (приложение ходит в DC, а не в api/web)
-                val tgDead = resLines.any { it.startsWith("✘ Telegram DC") } &&
-                    resLines.none { it.startsWith("✔ Telegram DC") }
+                val tgDead = resLines.any { it.startsWith("✘ Telegram DC2") || it.startsWith("✘ Telegram DC4") }
                 val wwwBad = resLines.any { it.startsWith("✘ YouTube") && !it.contains("Медиа") }
                 val gvBad = resLines.any { it.startsWith("✘ Медиа YouTube (googlevideo)") }
                 val imgBad = resLines.any { it.startsWith("✘ Медиа YouTube (ytimg)") }
@@ -1213,7 +1215,7 @@ private fun effectiveProtocol(): String {
                     }
                 }
                 // Патч 69: YT✔ + TG✘ тоже критично (раньше в особом режиме смотрели только YouTube → залипание на HEL).
-                val tgGateOn = try { prefs.tgGate && !prefs.tgBridge } catch (_: Throwable) { true }
+                val tgGateOn = try { prefs.tgGate } catch (_: Throwable) { true }
                 val serviceCritical = when {
                     inSpecial -> ytDead || mediaZombie || (tgGateOn && tgDead)
                     ytGateOn && tgGateOn -> ytDead || mediaZombie || tgDead
@@ -1248,7 +1250,8 @@ private fun effectiveProtocol(): String {
                             return@Thread
                         }
                         // слот не сменили, но TG мёртв при живом YT — всё равно soft heal + другой путь/colo
-                        if (tgGateOn && tgDead && !ytDead && prefs.autoHeal) {
+                        if (tgGateOn && tgDead && !ytDead && prefs.autoHeal && System.currentTimeMillis() - lastTgHealAt > 5 * 60_000L) {
+                            lastTgHealAt = System.currentTimeMillis() // Патч 90: не чаще раза в 5 мин, если Telegram не работает ни на одном выходе
                             jlog("TG_ONLY_FAIL colo=${try { prefs.lastColo } catch (_: Throwable) { "?" }} — soft heal (YouTube ок, Telegram нет)")
                             lastForceRestartAt = System.currentTimeMillis()
                             handler.post {

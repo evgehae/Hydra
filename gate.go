@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// tgCritical — дата-центры, без которых Telegram у большинства (Европа, Россия) не работает.
+var tgCritical = []struct {
+	name, ip string
+}{
+	{"DC2", "149.154.167.51"},
+	{"DC4", "149.154.167.91"},
+}
+
 var tgTargets = []struct {
 	ip   string
 	port uint16
@@ -152,14 +160,18 @@ func (e *Engine) serviceGateDev(ctx context.Context, nk string, dev *attemptDev,
 	}
 	// Проверка Telegram — только если включена (на ТВ Telegram нет: там включают проверку YouTube).
 	if e.cfg.ServiceGate {
-		tgDC := false
-		for _, t := range tgTargets {
-			if _, err := dev.tcpProbeTo(actx, net.ParseIP(t.ip).To4(), t.port, 2*time.Second); err == nil {
-				tgDC = true
-				break
-			}
+		// Патч 90: Telegram жив, только если оба «европейских» DC (DC2 и DC4, где живёт большинство аккаунтов) отвечают на
+		// настоящий MTProto-запрос. Раньше хватало SYN-ACK от любого DC, а на HEL DC2/DC4 молчали на данные.
+		tgDC := true
+		for _, t := range tgCritical {
+			_, _, err := dev.mtProbeTo(actx, net.ParseIP(t.ip).To4(), 2500*time.Millisecond)
 			if actx.Err() != nil {
 				return
+			}
+			if err != nil {
+				tgDC = false
+				Logf("   Telegram %s (%s): %v", t.name, t.ip, err)
+				break
 			}
 		}
 		// Патч 70: TLS до api/web.telegram.org (как media YouTube) — иначе DC✔ при мёртвом клиенте

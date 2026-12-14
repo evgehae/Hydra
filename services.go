@@ -74,6 +74,17 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 	for _, t := range serviceTargets {
 		total++
 		rtt, err := d.tcpProbeTo(ctx, net.ParseIP(t.ip).To4(), t.port, 3*time.Second)
+		if err == nil && strings.HasPrefix(t.name, "Telegram DC") && ctx.Err() == nil {
+			// Патч 90: SYN-ACK дата-центра Telegram ничего не доказывает — спрашиваем настоящим MTProto-запросом
+			mrtt, mn, merr := d.mtProbeTo(ctx, net.ParseIP(t.ip).To4(), 2500*time.Millisecond)
+			if merr == nil {
+				okN++
+				fmt.Fprintf(&b, "  ✔ %s (%s:%d) MTProto %d Б за %d мс\n", t.name, t.ip, t.port, mn, mrtt.Milliseconds())
+			} else {
+				fmt.Fprintf(&b, "  ✘ %s (%s:%d): %v\n", t.name, t.ip, t.port, merr)
+			}
+			continue
+		}
 		if err == nil {
 			okN++
 			fmt.Fprintf(&b, "  ✔ %s (%s:%d) %d мс\n", t.name, t.ip, t.port, rtt.Milliseconds())
