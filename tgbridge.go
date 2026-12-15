@@ -42,6 +42,12 @@ const (
 	tgbMaxFrame = 32 << 20
 )
 
+// Патч 92: свои Cloudflare Workers как приоритетный путь для WebSocket-моста.
+// Можно добавить несколько. Ходят только по hostname (не через tgbWebIP).
+var tgbCFWorkers = []string{
+	"hydra-ws.evgehae-cff.workers.dev",
+}
+
 var tgbDCIP = map[int]string{
 	1: "149.154.175.50",
 	2: "149.154.167.51",
@@ -515,6 +521,31 @@ func tgbOpenWS(dc int, media bool) *tgbWS {
 		return nil
 	}
 
+	timeout := 4 * time.Second
+	if mode == "ws_only" {
+		timeout = 7 * time.Second
+	}
+
+	redirects, tries := 0, 0
+
+	// 1) Сначала свои Cloudflare Workers (только по hostname)
+	for _, host := range tgbCFWorkers {
+		if host == "" {
+			continue
+		}
+		tries++
+		ws, err := tgbDialWS(net.JoinHostPort(host, "443"), host, timeout)
+		if err == nil {
+			return ws
+		}
+		if errors.Is(err, errTGBRedirect) {
+			redirects++
+		} else {
+			Logf("   мост WS CF %s: %v", host, err)
+		}
+	}
+
+	// 2) Официальные kws*.web.telegram.org
 	hosts := []string{
 		fmt.Sprintf("kws%d.web.telegram.org", dc),
 		fmt.Sprintf("kws%d-1.web.telegram.org", dc),
@@ -526,12 +557,6 @@ func tgbOpenWS(dc int, media bool) *tgbWS {
 		hosts[0], hosts[1] = hosts[1], hosts[0]
 	}
 
-	timeout := 4 * time.Second
-	if mode == "ws_only" {
-		timeout = 7 * time.Second
-	}
-
-	redirects, tries := 0, 0
 	addrs := []string{tgbWebIP, ""}
 
 	for _, addr := range addrs {
