@@ -38,6 +38,17 @@ var (
 	staleQUICCount uint64
 )
 
+// reset забывает «известные» соединения: все соединения приложений снова считаются старыми и получают RST
+// (так же, как после перезапуска ядра), а QUIC первые секунды получает «порт недоступен».
+func (g *staleGuard) reset() {
+	g.mu.Lock()
+	g.start = time.Time{}
+	g.seen = nil
+	g.rstAt = nil
+	g.disabled = false
+	g.mu.Unlock()
+}
+
 func (g *staleGuard) check(p []byte) []byte {
 	if len(p) < 40 || p[0]>>4 != 4 {
 		return nil

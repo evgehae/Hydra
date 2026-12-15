@@ -542,3 +542,30 @@ func appFlowBrief() string {
 	}
 	return rep
 }
+
+// appBlackhole — Патч 93: «чёрная дыра» для приложений. Рукопожатия TCP проходят (SYN-ACK есть), приложение шлёт запрос,
+// а данных назад нет, при этом ни одно соединение не получает данных. Так выглядело зависание 15.12 14:38 (9 SYN → 9 SYN-ACK,
+// «интернета нет» в YouTube и 4PDA) на живом туннеле: ни застой по пакетам, ни проверки сервисов (они идут мимо
+// приложений) его не видят. Telegram не считаем: его дата-центры могут молчать при живом остальном интернете.
+// Возвращает число «зависших» адресов, число адресов с живыми данными и число разных зависших адресов.
+func appBlackhole() (stuck, live int) {
+	flowMu.Lock()
+	defer flowMu.Unlock()
+	now := time.Now()
+	for k, f := range flowMap {
+		if k.proto != 6 || k.port == 53 || now.Sub(f.last) > 25*time.Second || now.Sub(f.first) < 4*time.Second {
+			continue
+		}
+		if famOf(k) == "Telegram" {
+			continue
+		}
+		if f.rxB > 4000 {
+			live++
+			continue
+		}
+		if f.synack > 0 && f.rxB <= uint64(f.synack)*64 && f.txB > uint64(f.synack)*64+300 {
+			stuck++
+		}
+	}
+	return
+}

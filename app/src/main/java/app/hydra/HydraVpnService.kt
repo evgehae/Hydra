@@ -108,13 +108,18 @@ class HydraVpnService : VpnService() {
             // Патч 88: человек выключает VPN вскоре после перезапуска туннеля = почти наверняка «завис»; в отчёте не было
             // ни снимка, ни журнала именно этих минут. Сохраняем их до остановки.
             if (!planned) {
-                val since = System.currentTimeMillis() - lastHealAt
-                if (lastHealAt > 0L && since < 15 * 60_000L) {
+                val nowMs = System.currentTimeMillis()
+                val since = nowMs - lastHealAt
+                // Патч 93: 15.12 в 14:38 зависание случилось на туннеле, жившем почти 2 часа без перезапусков, и снимка не осталось.
+                // Теперь любое ручное выключение живого (>60 с) туннеля = возможное зависание: сохраняем снимок и журнал.
+                val upMs = if (tunnelUpSince > 0L) nowMs - tunnelUpSince else 0L
+                if ((lastHealAt > 0L && since < 15 * 60_000L) || upMs >= 60_000L) {
                     try {
                         val snap = try { mobile.Mobile.incidentSnapshot() } catch (_: Throwable) { "" }
                         val tail = try { mobile.Mobile.getJournal(40) } catch (_: Throwable) { "" }
+                        val why = if (lastHealAt > 0L && since < 15 * 60_000L) "через ${since / 1000} с после «$lastHealReason»" else "туннель жил ${upMs / 1000} с без перезапусков"
                         mobile.Mobile.incidentAdd("HANG_SUSPECT",
-                            "ручное выключение через ${since / 1000} с после «$lastHealReason» | $snap | журнал: " +
+                            "ручное выключение $why | $snap | журнал: " +
                                 tail.lines().takeLast(40).joinToString(" ⏎ ") { it.take(160) })
                     } catch (_: Throwable) { }
                 }

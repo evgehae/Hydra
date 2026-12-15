@@ -16,6 +16,7 @@ func (e *Engine) stallWatch(ctx context.Context, dev *attemptDev, actx context.C
 	defer t.Stop()
 	ps, pr := atomic.LoadInt32(&dev.sent), atomic.LoadInt32(&dev.recv)
 	bad := 0
+	bh := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -33,6 +34,24 @@ func (e *Engine) stallWatch(ctx context.Context, dev *attemptDev, actx context.C
 			bad = 0
 		}
 		now := time.Now().Unix()
+		// Патч 93: SYN-ACK приходят, а данных у приложений нет ни на одном адресе — два окна подряд (16 с)
+		if atomic.LoadInt32(&dev.active) == 1 {
+			if stuck, live := appBlackhole(); stuck >= 4 && live == 0 {
+				bh++
+			} else {
+				bh = 0
+			}
+		}
+		if bh >= 2 && now-lastStallHeal.Load() > 300 {
+			lastStallHeal.Store(now)
+			Logf("✘ чёрная дыра: приложения открывают соединения, но данные не идут (%d адресов без данных) — переподключаюсь и сбрасываю старые соединения", func() int { s, _ := appBlackhole(); return s }())
+			e.guard.reset()
+			select {
+			case out <- "приложения открывают соединения, но данные не идут — переподключаюсь":
+			default:
+			}
+			return
+		}
 		if bad >= 2 && now-lastStallHeal.Load() > 300 {
 			lastStallHeal.Store(now)
 			Logf("✘ застой: отправлено %d пакетов, получено %d — переподключаюсь", ds, dr)
