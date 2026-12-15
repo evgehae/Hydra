@@ -135,6 +135,26 @@ class HydraVpnService : VpnService() {
             val level = intent.getStringExtra("level") ?: "full"
             val src = intent.getStringExtra("src") ?: "ручной"
             jlog("RECOVERY_STARTED level=$level src=$src")
+            // Патч 94: после выбора конфига в особом режиме приложения не работали, пока человек не дёрнет ползунок (15.12 пять раз:
+            // 20:15, 20:16, 23:43, 23:43, 23:44 — выбор → 12–28 с → ручной STOP). Внутрислужебное пересоздание TUN не равно
+            // STOP→START: тот уничтожает службу целиком (снимает сетевые колбэки, привязку процесса, отложенные задачи) и
+            // приложения видят настоящий разрыв VPN. Поэтому полный перезапуск делаем тем же путём, что и человек руками.
+            if (level == "full" && !src.startsWith("self-heal")) {
+                jlog("🔁 перезапуск службы целиком, как выключение и включение ($src)")
+                lastHealAt = System.currentTimeMillis()
+                lastHealReason = src
+                val app = applicationContext
+                stopVpn()
+                Prefs(app).wantConnected = true
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, HydraVpnService::class.java).setAction(ACTION_START))
+                    } catch (t: Throwable) {
+                        try { mobile.Mobile.logLine("RESTART_FAILED: не удалось включить службу после перезапуска: ${t.message}") } catch (_: Throwable) { }
+                    }
+                }, 1300)
+                return START_NOT_STICKY
+            }
             handler.post { performHeal(level, manual = true, reason = src) }
             return START_STICKY
         }
