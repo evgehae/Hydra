@@ -160,7 +160,10 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
         .append(", customSni=").append(prefs.customSni).append(", customEndpoint=").append(prefs.customEndpoint)
         .append(", customDns=").append(if (prefs.customDnsOn) prefs.customDns else "off")
         .append(", excludedRoutes=").append(prefs.excludedRoutes.split(',').size)
-        .append(", splitOnlySelected=").append(prefs.splitOnlySelected).append(", splitApps=").append(prefs.splitApps.size).append('\n')
+        .append(", splitOnlySelected=").append(prefs.splitOnlySelected).append(", splitApps=").append(prefs.splitApps.size)
+        // Патч 91: без этих флагов по отчёту нельзя понять, почему шлюз Telegram/YouTube не сработал
+        .append(", tgGate=").append(prefs.tgGate).append(", ytGate=").append(prefs.ytGate).append(", tgBridge=").append(prefs.tgBridge)
+        .append(", special=").append(prefs.specialWarpMode).append(", autoHeal=").append(prefs.autoHeal).append('\n')
     sb.append("selected apps: ").append(prefs.splitApps.sorted().joinToString(", ").ifEmpty { "—" }.take(400)).append('\n')
     sb.append("обход ИИ: ").append(if (prefs.aiDnsEnabled) "вкл, карта: " + AiDns.mappingText(ctx) + ", автопоиск=" + AiDns.autoOn(ctx) + ", статус: " + AiDns.lastHealth.text else "выкл").append('\n')
     AiDns.snapshotText(ctx).let { snap -> if (snap.isNotBlank()) sb.append("--- DNS-снимок (кто что отвечает) ---\n").append(snap.lines().take(16).joinToString("\n")).append('\n') }

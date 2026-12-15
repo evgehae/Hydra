@@ -848,6 +848,7 @@ private fun effectiveProtocol(): String {
     @Volatile private var lastHealAt: Long = 0L
     @Volatile private var lastNetEventAt: Long = 0L
     @Volatile private var lastTgHealAt: Long = 0L
+    @Volatile private var noNetSince: Long = 0L
     @Volatile private var lastHealReason: String = ""
     private var healedNetType: String = ""
     private var netHealRunnable: Runnable? = null
@@ -940,13 +941,20 @@ private fun effectiveProtocol(): String {
     private fun watchSlotConnect(prefs: Prefs, raw: String) {
         if (!prefs.specialWarpMode || WarpPoolManager.appliedSlot.isEmpty()) { connFailSince = 0L; return }
         val bad = raw.startsWith("failed") || raw.startsWith("reconnecting") || raw.startsWith("connecting")
-        if (!bad) { connFailSince = 0L; return }
+        if (!bad) { connFailSince = 0L; noNetSince = 0L; return }
         // Патч 49: «все адреса ведут в запрещённый дата-центр» — вина не слота, его не наказываем (иначе слоты удалялись бы пачками)
         val msg = raw.split("|").getOrElse(4) { "" }
         if (msg.contains("дата-центр") || msg.startsWith("🔄") || msg.startsWith("⛔")) { connFailSince = 0L; return }
         val now = System.currentTimeMillis()
         // Патч 89: ночью 01:04–06:03 шесть раз «слот не подключается» → полный перезапуск туннеля. Вина слота доказана,
         // только если сеть при этом была: нет проверенной сети или она менялась меньше минуты назад — слот не наказываем.
+        // Патч 91: ночью 15.12 было 86 таких срабатываний подряд при статусе ядра «нет интернета — жду сеть»: ядро само
+        // сообщает, что сети нет, и вина слота не доказана (проверка Android «validated» при этом бывает устаревшей)
+        if (raw.contains("нет интернета")) {
+            if (noNetSince == 0L) noNetSince = now
+            // но не вечно: если «нет интернета» держится больше 15 мин, а Android считает сеть проверенной — разбираемся со слотом
+            if (now - noNetSince < 15 * 60_000L || !anyUnderlyingValidated()) { connFailSince = 0L; return }
+        } else noNetSince = 0L
         if (!anyUnderlyingValidated() || now - lastNetEventAt < 60_000L) { connFailSince = 0L; return }
         if (connFailSince == 0L) { connFailSince = now; return }
         if (now - connFailSince > 150_000L && now - lastSlotSwitchAt > 180_000L) {
