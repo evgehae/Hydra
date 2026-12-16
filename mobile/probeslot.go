@@ -42,12 +42,14 @@ func b2i(b bool) int {
 
 // parseChecks — те же правила, что в службе: YouTube «мёртв», только если не отвечают оба медиа-хоста либо www вместе с медиа.
 func parseChecks(res string) (yt, tg bool) {
-	var wwwBad, gvBad, imgBad bool
+	var wwwBad, gvBad, imgBad, dc2, dc4 bool
 	for _, l := range strings.Split(res, "\n") {
 		l = strings.TrimSpace(l)
 		switch {
-		case strings.HasPrefix(l, "✔ Telegram"):
-			tg = true
+		case strings.HasPrefix(l, "✔ Telegram DC2"):
+			dc2 = true
+		case strings.HasPrefix(l, "✔ Telegram DC4"):
+			dc4 = true
 		case strings.HasPrefix(l, "✘ YouTube"):
 			wwwBad = true
 		case strings.HasPrefix(l, "✘ Медиа YouTube (googlevideo)"):
@@ -57,6 +59,9 @@ func parseChecks(res string) (yt, tg bool) {
 		}
 	}
 	ytBad := (gvBad && imgBad) || (wwwBad && (gvBad || imgBad))
+	// Патч 96: Telegram у слота жив, только если по-настоящему (MTProto) отвечают DC2 и DC4, как в основной проверке.
+	// Раньше «любой ✔ Telegram» считал живым слот, у которого DC1/3 отвечали, а DC2/DC4 молчали.
+	tg = dc2 && dc4
 	return !ytBad, tg
 }
 

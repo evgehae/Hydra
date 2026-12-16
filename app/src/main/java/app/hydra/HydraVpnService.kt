@@ -557,7 +557,9 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setIPv6(prefs.ipv6 || Ext.wantV6(this))
             mobile.Mobile.setIpMode(Ext.ipMode(this))
             Priors.load(this)
-            mobile.Mobile.setServiceGate(prefs.tgGate) // Патч 90: мост ходит мимо туннеля и не лечит выход, где молчат DC2/DC4
+            // Патч 96: в особом режиме Go-шлюз перебирал стратегии одного аккаунта и уходил на HKG (547 мс), хотя Telegram зависит от
+        // выходного IP аккаунта (на WARP-229 и 248 ✔, на 190, 219, 223, 230 ✘ при одном и том же HEL). Слоты меняет пул (Kotlin).
+        mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode)
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
