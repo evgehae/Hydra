@@ -347,6 +347,60 @@ class HydraVpnService : VpnService() {
 
     private fun cm() = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
 
+    /**
+     * Патч 95: самопроверка «мост через туннель». Ничего не меняет в работе: один раз после запуска моста пробует
+     * привязать сокет к VPN-сети и сравнивает с обычным сокетом (он идёт мимо туннеля). Результат — в журнал и в инциденты
+     * TG_BIND_TEST: по нему видно, есть ли EPERM и доходят ли данные до Telegram по привязанному пути.
+     */
+    private fun tgBindSelfTest() {
+        Thread {
+            val out = StringBuilder()
+            try {
+                val vpn = cm().allNetworks.firstOrNull { cm().getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                if (vpn == null) { jlog("TG_BIND_TEST: VPN-сеть не найдена"); return@Thread }
+                fun probe(bound: Boolean, ip: String): String {
+                    val s = java.net.Socket()
+                    return try {
+                        if (bound) {
+                            try { vpn.bindSocket(s) } catch (e: Throwable) { return "bindSocket ${e.javaClass.simpleName}: ${e.message}" }
+                        }
+                        val t0 = System.currentTimeMillis()
+                        s.connect(java.net.InetSocketAddress(ip, 443), 4000)
+                        val tc = System.currentTimeMillis() - t0
+                        // настоящий запрос MTProto (req_pq_multi, intermediate): живой DC отвечает resPQ
+                        val body = ByteArray(40)
+                        java.nio.ByteBuffer.wrap(body).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                            position(8); putLong(System.currentTimeMillis() / 1000 shl 32); putInt(20); putInt(0xbe7e8ef1.toInt())
+                        }
+                        val nonce = ByteArray(16)
+                        java.util.Random().nextBytes(nonce)
+                        System.arraycopy(nonce, 0, body, 24, 16)
+                        val pkt = ByteArray(48)
+                        for (i in 0..3) pkt[i] = 0xee.toByte()
+                        pkt[4] = 40
+                        System.arraycopy(body, 0, pkt, 8, 40)
+                        s.getOutputStream().write(pkt)
+                        s.soTimeout = 3500
+                        val buf = ByteArray(256)
+                        val n = try { s.getInputStream().read(buf) } catch (e: java.net.SocketTimeoutException) { -2 }
+                        "TCP ${tc} мс, " + when {
+                            n > 28 -> "ответ $n Б (живой)"
+                            n == -2 -> "данных нет (молчит)"
+                            else -> "соединение закрыто"
+                        }
+                    } catch (e: Throwable) {
+                        "${e.javaClass.simpleName}: ${e.message}"
+                    } finally { try { s.close() } catch (_: Throwable) { } }
+                }
+                for (ip in listOf("149.154.175.50", "149.154.167.51", "149.154.167.220")) {
+                    out.append("$ip: напрямую → ").append(probe(false, ip)).append("; через VPN-сеть → ").append(probe(true, ip)).append(" | ")
+                }
+            } catch (t: Throwable) { out.append("ошибка самопроверки: ${t.message}") }
+            jlog("TG_BIND_TEST: $out")
+            try { mobile.Mobile.incidentAdd("TG_BIND_TEST", out.toString()) } catch (_: Throwable) { }
+        }.start()
+    }
+
     /** Привязать fd исходящего сокета моста Telegram к VPN Network (трафик через туннель). */
     private fun bindBridgeFdToVpn(fd: Int): Boolean {
         if (fd < 0) return false
@@ -456,6 +510,8 @@ class HydraVpnService : VpnService() {
                 mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode)
                 val err = mobile.Mobile.bridgeStart(prefs.tgBridgeSecret)
                 jlog(if (err.isEmpty()) "мост Telegram: " + mobile.Mobile.bridgeState() else "мост не запустился: $err")
+                // Патч 95: эксперимент вместо догадки — можно ли привязать сокет Гидры к VPN-сети (патч 75: был EPERM)
+                handler.postDelayed({ tgBindSelfTest() }, 25_000)
             } else mobile.Mobile.stopTGBridge()
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
