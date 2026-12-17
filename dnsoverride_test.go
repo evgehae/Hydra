@@ -96,3 +96,19 @@ func TestDoTReset(t *testing.T) {
 	}
 	SetDNSOverrides("")
 }
+
+func TestAAAAEmptyReply(t *testing.T) {
+	r := dnsAAAAEmptyReply(buildDNSQueryPkt("www.youtube.com", 28))
+	if r == nil {
+		t.Fatal("AAAA должен получить пустой ответ")
+	}
+	if binary.BigEndian.Uint16(r[28+6:]) != 0 { // ANCOUNT = 0
+		t.Fatal("в ответе не должно быть записей")
+	}
+	if r[28+3]&0x0f != 0 { // RCODE = NOERROR
+		t.Fatal("RCODE должен быть NOERROR")
+	}
+	if dnsAAAAEmptyReply(buildDNSQueryPkt("www.youtube.com", 1)) != nil {
+		t.Fatal("запрос A трогать нельзя")
+	}
+}

@@ -526,6 +526,9 @@ func famReport(all []flowRow) string {
 	if r, q := atomic.LoadUint64(&staleRSTCount), atomic.LoadUint64(&staleQUICCount); r+q > 0 {
 		fmt.Fprintf(&b, "после перезапусков ядра сброшено старых соединений: TCP %d, QUIC %d (приложения открывают новые сразу)\n", r, q)
 	}
+	if f := atomic.LoadUint64(&aaaaFiltered); f > 0 {
+		fmt.Fprintf(&b, "DNS: запросов AAAA отвечено пустым ответом (туннель без IPv6): %d\n", f)
+	}
 	if v := atomic.LoadInt64(&v6Unreach); v > 0 {
 		fmt.Fprintf(&b, "IPv6: приложениям отправлено «недостижимо» %d раз (они сразу идут по IPv4)\n", v)
 	}

@@ -171,6 +171,61 @@ func dnsOverrideReply(pkt []byte) []byte {
 	return p
 }
 
+// aaaaFiltered — сколько запросов AAAA получили пустой ответ (отчёт: строка «IPv6: …»).
+var aaaaFiltered uint64
+
+// dnsAAAAEmptyReply — Патч 97: туннель не несёт IPv6 (DropV6), поэтому на ЛЮБОЙ запрос AAAA отвечаем сразу пустым NOERROR
+// (NODATA): приложение вообще не узнаёт IPv6-адресов и не пытается к ним подключаться. Снимок 16.12 14:41: YouTube за 529 с
+// сделал 240 пар A+AAAA-запросов и 174 раза получил «IPv6 недостижим», ни разу не открыв IPv4-соединение, пока человек
+// не выключил и не включил VPN. Для запросов не-AAAA возвращает nil.
+func dnsAAAAEmptyReply(pkt []byte) []byte {
+	if len(pkt) < 20+8+12 || pkt[0]>>4 != 4 || pkt[9] != 17 {
+		return nil
+	}
+	ihl := int(pkt[0]&0x0f) * 4
+	if ihl < 20 || len(pkt) < ihl+8+12 || binary.BigEndian.Uint16(pkt[6:8])&0x3fff != 0 {
+		return nil
+	}
+	if binary.BigEndian.Uint16(pkt[ihl+2:]) != 53 {
+		return nil
+	}
+	udpLen := int(binary.BigEndian.Uint16(pkt[ihl+4:]))
+	if udpLen < 8+12 || ihl+udpLen > len(pkt) {
+		return nil
+	}
+	dns := pkt[ihl+8 : ihl+udpLen]
+	flags := binary.BigEndian.Uint16(dns[2:])
+	if flags&0x8000 != 0 || flags&0x7800 != 0 || binary.BigEndian.Uint16(dns[4:]) != 1 {
+		return nil
+	}
+	_, off, ok := dnsReadName(dns, 12)
+	if !ok || off+4 > len(dns) {
+		return nil
+	}
+	if binary.BigEndian.Uint16(dns[off:]) != 28 || binary.BigEndian.Uint16(dns[off+2:]) != 1 {
+		return nil
+	}
+	qEnd := off + 4
+	resp := make([]byte, 0, qEnd)
+	resp = append(resp, dns[0], dns[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0)
+	resp = append(resp, dns[12:qEnd]...)
+	total := 20 + 8 + len(resp)
+	p := make([]byte, total)
+	p[0] = 0x45
+	binary.BigEndian.PutUint16(p[2:], uint16(total))
+	binary.BigEndian.PutUint16(p[6:], 0x4000)
+	p[8] = 64
+	p[9] = 17
+	copy(p[12:16], pkt[16:20])
+	copy(p[16:20], pkt[12:16])
+	binary.BigEndian.PutUint16(p[10:], ipChecksum(p[:20]))
+	binary.BigEndian.PutUint16(p[20:], 53)
+	copy(p[22:24], pkt[ihl:ihl+2])
+	binary.BigEndian.PutUint16(p[24:], uint16(8+len(resp)))
+	copy(p[28:], resp)
+	return p
+}
+
 // dotResetReply: пока подмена DNS включена, на попытку Android открыть DNS-over-TLS (TCP 853) отвечаем RST.
 // Иначе «автоматический» частный DNS уводит запросы в шифрованный канал мимо подмены, а так система сразу
 // возвращается к обычному DNS, который мы и видим.

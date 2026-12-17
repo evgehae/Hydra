@@ -119,7 +119,7 @@ class HydraVpnService : VpnService() {
                         val tail = try { mobile.Mobile.getJournal(40) } catch (_: Throwable) { "" }
                         val why = if (lastHealAt > 0L && since < 15 * 60_000L) "через ${since / 1000} с после «$lastHealReason»" else "туннель жил ${upMs / 1000} с без перезапусков"
                         mobile.Mobile.incidentAdd("HANG_SUSPECT",
-                            "ручное выключение $why | $snap | журнал: " +
+                            "ручное выключение $why | ${netStateDump()} | $snap | журнал: " +
                                 tail.lines().takeLast(40).joinToString(" ⏎ ") { it.take(160) })
                     } catch (_: Throwable) { }
                 }
@@ -352,6 +352,33 @@ class HydraVpnService : VpnService() {
      * привязать сокет к VPN-сети и сравнивает с обычным сокетом (он идёт мимо туннеля). Результат — в журнал и в инциденты
      * TG_BIND_TEST: по нему видно, есть ли EPERM и доходят ли данные до Telegram по привязанному пути.
      */
+    /** Патч 97: состояние сетей Android в момент зависания (проверена ли VPN-сеть, DNS, частный DNS, адреса и маршруты). */
+    private fun netStateDump(): String = try {
+        val c = cm()
+        val sb = StringBuilder("сети Android: активная=").append(c.activeNetwork?.toString() ?: "нет")
+        for (n in c.allNetworks) {
+            val caps = c.getNetworkCapabilities(n)
+            val lp = c.getLinkProperties(n)
+            val tr = StringBuilder()
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) tr.append("wifi+")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) tr.append("cell+")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) tr.append("vpn+")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) tr.append("eth+")
+            val fl = StringBuilder()
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) fl.append("internet,")
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) fl.append("проверена,")
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true) fl.append("портал,")
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) == true) fl.append("не-приостановлена,")
+            sb.append(" | ").append(n.toString()).append(' ').append(tr).append(" [").append(fl).append("]")
+            if (lp != null) {
+                sb.append(" if=").append(lp.interfaceName).append(" dns=").append(lp.dnsServers.joinToString(",") { it.hostAddress ?: "?" })
+                sb.append(" частныйDNS=").append(lp.isPrivateDnsActive)
+                sb.append(" адресов=").append(lp.linkAddresses.size).append(" маршрутов=").append(lp.routes.size)
+            }
+        }
+        sb.toString()
+    } catch (t: Throwable) { "сети Android: ошибка ${t.message}" }
+
     private fun tgBindSelfTest() {
         Thread {
             val out = StringBuilder()
