@@ -1416,8 +1416,14 @@ object AiDns {
         // Патч 42: ручной выбор сервера применяем сразу (force) — иначе новые адреса не попадали в маршруты «мимо туннеля» до часа
         // Патч 88: авто-перезапуск рвал все живые соединения YouTube/Telegram раз в ~1 ч (отчёты 13.12). Теперь: не чаще раза
         // в 6 ч, только при погашенном экране, на ТВ никогда. Не успели — адрес просто идёт через туннель, ничего не ломается.
-        val restart = uncovered && (force || (now - lastAiRestart > 6 * 3600_000L && quietForRestart(ctx)))
-        if (restart) lastAiRestart = now
+        // Патч 98: время прошлого авто-перезапуска переживает убийство процесса (на Билайне с 06:47 до 20:05 16.12 было 11 перезапусков
+        // «новые адреса ИИ-прокси» подряд раз в ~1 ч, а замок держался только в памяти процесса)
+        val lastRestart = maxOf(lastAiRestart, try { ctx.getSharedPreferences("hydra_ai_restart", Context.MODE_PRIVATE).getLong("t", 0L) } catch (_: Throwable) { 0L })
+        val restart = uncovered && (force || (now - lastRestart > 6 * 3600_000L && quietForRestart(ctx)))
+        if (restart) {
+            lastAiRestart = now
+            try { ctx.getSharedPreferences("hydra_ai_restart", Context.MODE_PRIVATE).edit().putLong("t", now).apply() } catch (_: Throwable) { }
+        }
         val miss = if (ov.missing.isEmpty()) "" else " Не открылось: " + services.filter { it.id in ov.missing }.joinToString { it.title } + "."
         return ApplyOut(ov, restart, "Обход: " + services.filter { it.id in ov.info.keys }.joinToString(" · ") { it.title + " → " + ov.info[it.id] } + "." + miss)
     }
