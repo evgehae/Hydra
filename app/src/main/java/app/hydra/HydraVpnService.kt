@@ -586,7 +586,8 @@ class HydraVpnService : VpnService() {
             Priors.load(this)
             // Патч 96: в особом режиме Go-шлюз перебирал стратегии одного аккаунта и уходил на HKG (547 мс), хотя Telegram зависит от
         // выходного IP аккаунта (на WARP-229 и 248 ✔, на 190, 219, 223, 230 ✘ при одном и том же HEL). Слоты меняет пул (Kotlin).
-        mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode)
+        mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode && !prefs.tgTunnel)
+            try { mobile.Mobile.setTGTunnel(prefs.tgTunnel, "HKG") } catch (_: Throwable) { }
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
@@ -1333,7 +1334,9 @@ private fun effectiveProtocol(): String {
                     }
                 }
                 // Патч 69: YT✔ + TG✘ тоже критично (раньше в особом режиме смотрели только YouTube → залипание на HEL).
-                val tgGateOn = try { prefs.tgGate } catch (_: Throwable) { true }
+                // Патч 99 (правка): при включённом TG-туннеле Telegram решает он, а не лечение основного (иначе перезапуск основного каждые 5 мин
+        // обнулял бы поиск входа TG-туннеля)
+        val tgGateOn = try { prefs.tgGate && !prefs.tgTunnel } catch (_: Throwable) { true }
                 val serviceCritical = when {
                     inSpecial -> ytDead || mediaZombie || (tgGateOn && tgDead)
                     ytGateOn && tgGateOn -> ytDead || mediaZombie || tgDead

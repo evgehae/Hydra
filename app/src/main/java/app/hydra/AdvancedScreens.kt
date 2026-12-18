@@ -159,6 +159,7 @@ fun AdvancedScreen(
     var parallel by remember { mutableStateOf(prefs.parallel) }
     var ipv6 by remember { mutableStateOf(prefs.ipv6) }
     var tgGate by remember { mutableStateOf(prefs.tgGate) }
+    var tgTunnel by remember { mutableStateOf(prefs.tgTunnel) }
     var tgBridge by remember { mutableStateOf(prefs.tgBridge) }
     var tgBridgeMode by remember { mutableStateOf(prefs.tgBridgeMode) }
     var useRoot by remember { mutableStateOf(prefs.useRoot) }
@@ -332,6 +333,15 @@ fun AdvancedScreen(
         SettingSwitchRow(stringResource(R.string.adv_tg), stringResource(R.string.adv_tg_sub), tgGate) {
             tgGate = it
             prefs.tgGate = it
+            vpn.restartIfActive()
+        }
+        SettingSwitchRow(
+            "Туннель для Telegram (бета)",
+            "Второй туннель только для Telegram через HKG, остальное идёт через основной. Гидра сама находит и проверяет аккаунт и вход, при сбое заменяет.",
+            tgTunnel
+        ) {
+            tgTunnel = it
+            prefs.tgTunnel = it
             vpn.restartIfActive()
         }
         SettingRow(stringResource(R.string.conn_proto), subtitle = stringResource(R.string.proto_hint),

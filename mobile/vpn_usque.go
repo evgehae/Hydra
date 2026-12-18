@@ -5,6 +5,7 @@ package mobile
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -215,7 +216,14 @@ func StartTunnel(dir string, tunFd int) string {
 	cfg.Parallel = currentParallel()
 
 	fdTaken = true
-	e := hydra.NewEngine(os.NewFile(uintptr(tunFd), "tun"), cfg)
+	// Патч 99: при включённом TG-туннеле между TUN и движками стоит «развилка» (tgsplit.go)
+	var tunRW io.ReadWriteCloser = os.NewFile(uintptr(tunFd), "tun")
+	var split *tgSplit
+	if on, _ := currentTGTunnel(); on {
+		split = newTGSplit(tunRW)
+		tunRW = split.main
+	}
+	e := hydra.NewEngine(tunRW, cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	vpnEngine, vpnCancel = e, cancel
 	go func() {
@@ -224,6 +232,9 @@ func StartTunnel(dir string, tunFd int) string {
 				hydra.Logf("💥 паника движка: %v", r)
 			}
 			mem.Save()
+			if split != nil {
+				stopTGTunnel()
+			}
 			vpnMu.Lock()
 			if vpnEngine == e {
 				vpnEngine, vpnCancel = nil, nil
@@ -232,6 +243,9 @@ func StartTunnel(dir string, tunFd int) string {
 		}()
 		e.Run(ctx)
 	}()
+	if split != nil {
+		startTGTunnel(dir, split, e, cfg.ServiceGate)
+	}
 	return ""
 }
 
@@ -246,6 +260,7 @@ func StopTunnel() {
 	if e != nil {
 		e.Close()
 	}
+	stopTGTunnel()
 }
 
 // EngineStatus: "состояние|стратегия|дата-центр|задержка_мс|сообщение".
@@ -273,6 +288,7 @@ func Diagnostics() string {
 		out += e.Stats()
 		out += e.PoolSummary(nk)
 		out += vpnWG.Info()
+		out += tgTunnelDiag()
 		out += vpnMem.Reasons(nk)
 	} else {
 		out += "движок не запущен\n"
@@ -366,6 +382,7 @@ func ServiceCheck() string {
 		return "Гидра не запущена\n"
 	}
 	res := e.ServiceCheck(context.Background())
+	res = tgMergeCheck(res) // патч 99: Telegram — по TG-туннелю, если он принят
 	if strings.Contains(res, "✘") {
 		hydra.Logf("🔎 проверка сервисов через туннель:\n%s", res)
 	} else { // всё доступно: одна строка вместо 14, чтобы журнал не забивался и хватало на часы

@@ -345,3 +345,27 @@ func ImportExperience(dir, jsonText string) string {
 	_ = mem.Save()
 	return fmt.Sprintf("OK:%d", n)
 }
+
+// Патч 99: TG-туннель — второй туннель только для Telegram (см. tgtunnel.go).
+var (
+	polTG     bool
+	polTGColo = "HKG"
+)
+
+// SetTGTunnel включает TG-туннель и задаёт дата-центр(ы), через которые он должен выходить (по умолчанию HKG).
+// Применяется при следующем запуске туннеля.
+func SetTGTunnel(on bool, colos string) {
+	colos = strings.ToUpper(strings.TrimSpace(colos))
+	polMu.Lock()
+	polTG = on
+	if colos != "" {
+		polTGColo = colos
+	}
+	polMu.Unlock()
+}
+
+func currentTGTunnel() (bool, string) {
+	polMu.Lock()
+	defer polMu.Unlock()
+	return polTG, polTGColo
+}

@@ -150,6 +150,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("tg_gate", !isTv)   // на ТВ Telegram нет — проверка по умолчанию выключена
         set(v) { sp.edit().putBoolean("tg_gate", v).apply() }
 
+    /** Патч 99: второй туннель только для Telegram (через HKG), остальное идёт через основной. По умолчанию выключен. */
+    var tgTunnel: Boolean
+        get() = sp.getBoolean("tg_tunnel", false)
+        set(v) { sp.edit().putBoolean("tg_tunnel", v).apply() }
+
     /** Wi-Fi, который ведёт в запрещённый дата-центр: туннель идёт через мобильную сеть (12 часов). */
     fun cellWifiActive(print: String): Boolean {
         if (print.isEmpty()) return false

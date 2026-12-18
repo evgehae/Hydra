@@ -960,3 +960,13 @@ func (e *Engine) Stats() string {
 	}
 	return s
 }
+
+// SetServiceGate (патч 99) включает/выключает проверку Telegram основного туннеля на лету. Пока работает TG-туннель
+// (отдельный туннель только для Telegram), основной за Telegram не отвечает: проверка выключается, а временные запреты
+// дата-центров, наложенные из-за Telegram, снимаются. Когда TG-туннель выбывает, прежнее значение возвращается.
+func (e *Engine) SetServiceGate(on bool) {
+	e.cfg.ServiceGate = on
+	if !on && e.cfg.NetKey != nil {
+		e.clearBadColos(e.cfg.NetKey())
+	}
+}
