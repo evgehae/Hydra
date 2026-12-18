@@ -587,7 +587,8 @@ class HydraVpnService : VpnService() {
             // Патч 96: в особом режиме Go-шлюз перебирал стратегии одного аккаунта и уходил на HKG (547 мс), хотя Telegram зависит от
         // выходного IP аккаунта (на WARP-229 и 248 ✔, на 190, 219, 223, 230 ✘ при одном и том же HEL). Слоты меняет пул (Kotlin).
         mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode && !prefs.tgTunnel)
-            try { mobile.Mobile.setTGTunnel(prefs.tgTunnel, "HKG") } catch (_: Throwable) { }
+            // Патч 100: не только HKG (794 мс, 15:26 18.12 Telegram и оттуда молчал)
+            try { mobile.Mobile.setTGTunnel(prefs.tgTunnel, "FRA,AMS,ARN,RIX,HKG") } catch (_: Throwable) { }
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }
