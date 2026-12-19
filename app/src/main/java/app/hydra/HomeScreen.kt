@@ -445,9 +445,9 @@ fun HomeScreen(
                 }) { Text(stringResource(R.string.pdns_open)) }
             }
         }
-        if (prefs.tgBridge && vpn.active) {
+        if (prefs.tgTunnel && vpn.active) {
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { openTgBridgeProxy(ctx, prefs) }) { Text("Прокси для Telegram") }
+            TgTunnelStatusRow()
         }
         if (prefs.aiDnsEnabled) {
             Spacer(Modifier.height(16.dp))

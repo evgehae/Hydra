@@ -35,7 +35,7 @@ import (
 const (
 	tgMaxAcc   = 4                // сколько аккаунтов TG-туннеля держим
 	tgMaxSkips = 5                // сколько входов одного аккаунта пробуем
-	tgUpWait   = 45 * time.Second // сколько ждём подключения одного входа
+	tgUpWait   = 20 * time.Second // сколько ждём подключения одного входа (патч 102: было 45 с — поиск занимал минуты)
 	tgRegGap   = 2 * time.Minute  // не чаще одной регистрации за это время
 )
 
@@ -70,6 +70,7 @@ var (
 	tgCur     *tgMgr
 	tgLastReg time.Time
 	tgStateMu sync.Mutex
+	tgRegMu   sync.Mutex // патч 102: регистрация идёт минуту и не прерывается RESET; старый и новый менеджер не должны занять один tg_N
 )
 
 func tgAccPath(dir, id string) string { return filepath.Join(dir, id+".json") }
@@ -191,6 +192,8 @@ func (m *tgMgr) accountIDs(st *tgState) []string {
 
 // register регистрирует новый аккаунт WARP (WireGuard) для TG-туннеля; "" — не получилось.
 func (m *tgMgr) register() string {
+	tgRegMu.Lock()
+	defer tgRegMu.Unlock()
 	for n := 1; n <= tgMaxAcc+2; n++ {
 		id := fmt.Sprintf("tg_%d", n)
 		path := tgAccPath(m.dir, id)
@@ -309,6 +312,10 @@ func (m *tgMgr) tryAccount(id string) bool {
 		m.setStatus(fmt.Sprintf("%s: ищу вход в %s (%d/%d)", id, m.colos, skip+1, tgMaxSkips+1))
 		s, ok := m.waitUp(e, prev, tgUpWait)
 		if !ok {
+			if m.ctx.Err() != nil { // остановка/RESET — не вина аккаунта, провал не записываем
+				cleanup()
+				return false
+			}
 			hydra.Logf("🛰 TG-туннель %s: не подключился к %s за %d с", id, m.colos, int(tgUpWait.Seconds()))
 			cleanup()
 			m.noteFail(id, 1)
@@ -325,6 +332,10 @@ func (m *tgMgr) tryAccount(id string) bool {
 			cleanup()
 			return true
 		}
+		if m.ctx.Err() != nil {
+			cleanup()
+			return false
+		}
 		hydra.Logf("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход", id, s.Strategy, s.Colo)
 		prev = s.Strategy
 		if e.SkipCurrent() == "" { // нечем отодвинуть (нет памяти) — дальше пробовать нечего
@@ -332,7 +343,9 @@ func (m *tgMgr) tryAccount(id string) bool {
 		}
 	}
 	cleanup()
-	m.noteFail(id, 1)
+	if m.ctx.Err() == nil {
+		m.noteFail(id, 1)
+	}
 	return false
 }
 
@@ -476,8 +489,8 @@ func tgSaveStateLocked(dir string, st *tgState) {
 	}
 }
 
-// TGTunnelStatus — строка для интерфейса: "off" или "up|дата-центр|стратегия|мс|аккаунт" / "search|сообщение".
-func TGTunnelStatus() string {
+// TgTunnelState — строка для интерфейса: "off" или "up|дата-центр|стратегия|мс|аккаунт" / "search|сообщение".
+func TgTunnelState() string {
 	tgMu.Lock()
 	m := tgCur
 	tgMu.Unlock()

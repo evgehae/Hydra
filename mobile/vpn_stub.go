@@ -26,5 +26,5 @@ func SpeedTest() string { return "туннель не подключён" }
 // RelayCheck — заглушка (патч 85).
 func RelayCheck(ip, sni string) string { return "down" }
 
-// TGTunnelStatus — заглушка (патч 99).
-func TGTunnelStatus() string { return "off" }
+// TgTunnelState — заглушка (патч 99).
+func TgTunnelState() string { return "off" }

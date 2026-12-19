@@ -68,6 +68,7 @@ class HydraVpnService : VpnService() {
     private var lastUpStrategy = ""
     /** Патч 39: сколько проверок подряд не прошёл медиа-путь YouTube. */
     @Volatile private var ytFailStreak = 0
+    @Volatile private var baseDeadStreak = 0 // патч 102: сколько проверок подряд Google и Cloudflare молчат
     /** Патч 64: подряд «видео нет» по реальному трафику (не TCP-проба). */
     @Volatile private var mediaWeakStreak = 0
     /** 0=норм, 1=уже делали soft, 2=full TUN, 3=hard+cache, 4=root */
@@ -532,14 +533,9 @@ class HydraVpnService : VpnService() {
         // Патч 75: MTProto-мост на Go идёт напрямую (мимо туннеля) по WebSocket — это другой путь, не тот же HEL.
         try {
             SocksBridge.stop()
-            if (prefs.tgBridge) {
-                mobile.Mobile.setTGBridgeBinder(null)
-                mobile.Mobile.setTGBridgeMode(prefs.tgBridgeMode)
-                val err = mobile.Mobile.bridgeStart(prefs.tgBridgeSecret)
-                jlog(if (err.isEmpty()) "мост Telegram: " + mobile.Mobile.bridgeState() else "мост не запустился: $err")
-                // Патч 95: эксперимент вместо догадки — можно ли привязать сокет Гидры к VPN-сети (патч 75: был EPERM)
-                handler.postDelayed({ tgBindSelfTest() }, 25_000)
-            } else mobile.Mobile.stopTGBridge()
+            // Патч 102: «Мост Telegram» убран из интерфейса (ни разу не дал подключения), теперь Telegram решает TG-туннель.
+            // Код моста остаётся в ядре спящим; здесь он всегда выключен.
+            mobile.Mobile.stopTGBridge()
         } catch (t: Throwable) { jlog("мост Telegram: ${t.message}") }
         forceCell = prefs.channel == "cell" || prefs.channel == "wifi" || prefs.channel == "eth" ||
             (prefs.channel == "auto" && prefs.cellWifiActive(curWifiPrint()))
@@ -1345,7 +1341,21 @@ private fun effectiveProtocol(): String {
                     tgGateOn -> tgDead || mediaZombie
                     else -> (tgDead && ytBadNow) || (tgDead && waDead) || mediaZombie
                 }
-                val critical = mostlyDead || (deadDns && deadBase) ||
+                // Патч 102: «база мертва» (Google и Cloudflare молчат) раньше сама по себе критичной не считалась (нужно было ещё
+                // deadDns или ≤4 из 15), и 19.12 с 21:28 до ручного STOP в 21:34 путь не менялся. Теперь два раза подряд = критично;
+                // после первого раза перепроверка через 8 с, а не через несколько минут.
+                val deadBaseNow = deadBase && !warm
+                if (deadBaseNow) baseDeadStreak++ else baseDeadStreak = 0
+                if (deadBaseNow && baseDeadStreak == 1) {
+                    jlog("BASE_CHECK: Google и Cloudflare не отвечают (1/2) — перепроверю через 8 с, путь пока не трогаю")
+                    handler.postDelayed({
+                        pendingImmediateCheck = true
+                        maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+                    }, 8_000)
+                }
+                val baseDead = deadBaseNow && baseDeadStreak >= 2
+                if (baseDead) jlog("BASE_DEAD: Google и Cloudflare молчат два раза подряд → критично, меняю путь")
+                val critical = baseDead || mostlyDead || (deadDns && deadBase) ||
                     (okCount != null && total != null && total >= 3 && okCount == 0) ||
                     serviceCritical
                 if (serviceCritical) {

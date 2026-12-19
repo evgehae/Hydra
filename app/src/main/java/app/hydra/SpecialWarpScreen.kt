@@ -446,7 +446,7 @@ fun SpecialWarpScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        "TG ${if (e.okTg) "✔" else "✘"}  YT ${if (e.okYt) "✔" else "✘"}  " +
+                        "TG ${if (e.okTg || (e.active && tgTunnelUp())) "✔" else "✘"}  YT ${if (e.okYt) "✔" else "✘"}  " +
                             "успехов ${e.successes} / сбоев ${e.fails}" +
                             (if (e.lastCheck > 0) " · проверен ${((System.currentTimeMillis() - e.lastCheck) / 60_000L).coerceAtLeast(0)} мин назад" else " · ещё не проверен"),
                         style = MaterialTheme.typography.bodySmall,
@@ -493,7 +493,7 @@ fun SpecialWarpScreen(
                         "Статус: ${det.statusLabel()}" + if (det.active) " · активный" else "",
                         fontWeight = FontWeight.Medium,
                     )
-                    Text("TG ${if (det.okTg) "✔" else "✘"}  YT ${if (det.okYt) "✔" else "✘"}  · успехов ${det.successes} / сбоев ${det.fails}")
+                    Text("TG ${if (det.okTg || (det.active && tgTunnelUp())) "✔" else "✘"}  YT ${if (det.okYt) "✔" else "✘"}  · успехов ${det.successes} / сбоев ${det.fails}")
                     if (det.colo.isNotBlank() || det.rttMs > 0) {
                         Text(
                             listOfNotNull(
