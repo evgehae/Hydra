@@ -392,6 +392,16 @@ func (e *Engine) deliver(id uint16, colo string) {
 
 // probe шлёт UDP-пробу (DNS id.server) через эту карту и ждёт ответ: задержка и код дата-центра.
 func (d *attemptDev) probe(ctx context.Context, timeout time.Duration) (time.Duration, string, error) {
+	return d.probeWith(ctx, timeout, BuildColoProbe)
+}
+
+// egressIP — Патч 101: выходной IP туннеля (ответ резолвера на whoami.cloudflare).
+func (d *attemptDev) egressIP(ctx context.Context, timeout time.Duration) (string, error) {
+	_, v, err := d.probeWith(ctx, timeout, BuildWhoamiProbe)
+	return v, err
+}
+
+func (d *attemptDev) probeWith(ctx context.Context, timeout time.Duration, build func(net.IP, uint16, uint16) []byte) (time.Duration, string, error) {
 	e := d.e
 	id := uint16(atomic.AddUint32(&e.nextID, 1))
 	ch := make(chan string, 1)
@@ -403,7 +413,7 @@ func (d *attemptDev) probe(ctx context.Context, timeout time.Duration) (time.Dur
 		delete(e.waiters, id)
 		e.mu.Unlock()
 	}()
-	pkt := BuildColoProbe(e.cfg.LocalIP, d.port, id)
+	pkt := build(e.cfg.LocalIP, d.port, id)
 	if pkt == nil {
 		return 0, "", errors.New("нет IPv4-адреса туннеля")
 	}
@@ -602,6 +612,15 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 		return e.fail(nk, s, msg)
 	}
 	Logf("   туннель ответил за %d мс, дата-центр Cloudflare: %s", rtt.Milliseconds(), colo)
+	// Патч 101: выходной IP — главное, чего не хватало для разбора «Telegram то работает, то молчит на том же слоте и дата-центре»
+	go func(d *attemptDev) {
+		ictx, cancel := context.WithTimeout(actx, 3*time.Second)
+		defer cancel()
+		if ip, err := d.egressIP(ictx, 2500*time.Millisecond); err == nil && ip != "" {
+			lastEgressIP.Store(ip)
+			Logf("   выходной IP: %s (дата-центр %s)", ip, colo)
+		}
+	}(dev)
 
 	if !e.coloAllowed(nk, colo) { // Патч 55: учитываем и плохие ДЦ по проверке сервисов
 		Logf("   ✘ дата-центр %s запрещён настройками — отбрасываю этот туннель (конфиг запомнил: он рабочий)", colo)

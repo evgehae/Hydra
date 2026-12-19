@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+// lastEgressIP — последний узнанный выходной IP туннеля (Патч 101); попадает в снимок каждого инцидента.
+var lastEgressIP atomic.Value
+
+// EgressIP возвращает последний выходной IP туннеля или пустую строку.
+func EgressIP() string {
+	if v, ok := lastEgressIP.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
 // Патч 61: «чёрный ящик». Журнал (journal.log) шумный и быстро прокручивается, поэтому всё, что пошло не так
 // (паники, штрафы стратегий, обрывы, прерванные проверки, вылеты), дополнительно пишется в отдельный маленький
 // файл incidents.log — он живёт сутками и целиком попадает в отчёт.
@@ -124,6 +135,9 @@ func (e *Engine) Snapshot() string {
 	}
 	if e.cfg.Mem != nil {
 		fmt.Fprintf(&b, " | в конце очереди (штраф): %s", e.cfg.Mem.deadList(e.cfg.NetKey()))
+	}
+	if ip := EgressIP(); ip != "" {
+		fmt.Fprintf(&b, " | выходной IP: %s", ip)
 	}
 	fmt.Fprintf(&b, " | приложения: %s", truncStr(strings.ReplaceAll(appFlowBrief(), "\n", " ⏎ "), 2200))
 	return b.String()

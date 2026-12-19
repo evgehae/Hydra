@@ -26,12 +26,23 @@ func ipChecksum(h []byte) uint16 {
 
 // BuildColoProbe строит IPv4-пакет с запросом id.server. nil, если src не IPv4.
 func BuildColoProbe(src net.IP, srcPort, id uint16) []byte {
+	return buildCHTXTProbe(src, srcPort, id, []byte{2, 'i', 'd', 6, 's', 'e', 'r', 'v', 'e', 'r', 0})
+}
+
+// BuildWhoamiProbe — Патч 101: тот же запрос, но «whoami.cloudflare»: резолвер отвечает IP-адресом, с которого к нему пришли,
+// то есть выходным IP туннеля. Ответ разбирает тот же ParseColoReply.
+func BuildWhoamiProbe(src net.IP, srcPort, id uint16) []byte {
+	return buildCHTXTProbe(src, srcPort, id, []byte{6, 'w', 'h', 'o', 'a', 'm', 'i', 10, 'c', 'l', 'o', 'u', 'd', 'f', 'l', 'a', 'r', 'e', 0})
+}
+
+func buildCHTXTProbe(src net.IP, srcPort, id uint16, qname []byte) []byte {
 	s4 := src.To4()
 	if s4 == nil {
 		return nil
 	}
 	dns := []byte{byte(id >> 8), byte(id), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
-	dns = append(dns, 2, 'i', 'd', 6, 's', 'e', 'r', 'v', 'e', 'r', 0, 0, 16, 0, 3) // TXT, класс CH
+	dns = append(dns, qname...)
+	dns = append(dns, 0, 16, 0, 3) // TXT, класс CH
 	total := 20 + 8 + len(dns)
 	p := make([]byte, total)
 	p[0] = 0x45

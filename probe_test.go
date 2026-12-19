@@ -1,6 +1,7 @@
 package hydra
 
 import (
+	"bytes"
 	"encoding/binary"
 	"net"
 	"testing"
@@ -111,5 +112,36 @@ func TestTCPSynRoundTrip(t *testing.T) {
 	}
 	if BuildTCPRst(src, 41000, 1001, 10) == nil {
 		t.Fatal("RST не построен")
+	}
+}
+
+func TestWhoamiProbeAndReply(t *testing.T) {
+	src := net.IPv4(172, 16, 0, 2)
+	p := BuildWhoamiProbe(src, 40000, 7)
+	if p == nil || len(p) < 50 {
+		t.Fatal("пакет не построен")
+	}
+	if !bytes.Contains(p, []byte{6, 'w', 'h', 'o', 'a', 'm', 'i', 10, 'c', 'l', 'o', 'u', 'd', 'f', 'l', 'a', 'r', 'e', 0}) {
+		t.Fatal("в запросе нет whoami.cloudflare")
+	}
+	// ответ: тот же вопрос + TXT "104.28.198.244"
+	ip := "104.28.198.244"
+	dns := append([]byte{0, 7, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0}, p[28+12:]...)
+	dns = append(dns, 0xC0, 0x0C, 0, 16, 0, 3, 0, 0, 0, 0, 0, byte(len(ip)+1), byte(len(ip)))
+	dns = append(dns, []byte(ip)...)
+	total := 28 + len(dns)
+	r := make([]byte, total)
+	r[0] = 0x45
+	binary.BigEndian.PutUint16(r[2:], uint16(total))
+	r[9] = 17
+	copy(r[12:16], probeDst)
+	copy(r[16:20], src.To4())
+	binary.BigEndian.PutUint16(r[20:], 53)
+	binary.BigEndian.PutUint16(r[22:], 40000)
+	binary.BigEndian.PutUint16(r[24:], uint16(8+len(dns)))
+	copy(r[28:], dns)
+	id, got, ok := ParseColoReply(r, 40000)
+	if !ok || id != 7 || got != ip {
+		t.Fatalf("разбор ответа: id=%d got=%q ok=%v", id, got, ok)
 	}
 }
