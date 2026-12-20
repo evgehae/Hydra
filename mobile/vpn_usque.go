@@ -244,7 +244,7 @@ func StartTunnel(dir string, tunFd int) string {
 		e.Run(ctx)
 	}()
 	if split != nil {
-		startTGTunnel(dir, split, e, cfg.ServiceGate)
+		startTGTunnel(dir, split, e, cfg.ServiceGate, mem)
 	}
 	return ""
 }

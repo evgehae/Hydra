@@ -18,6 +18,27 @@ import (
 
 const maxSvcEntries = 400
 
+// ignoreTelegramSvc (патч 105): пока работает TG-туннель, основной туннель за Telegram не отвечает, и старые записи
+// «Telegram ✘» не должны занижать оценку его стратегий (у wg/162.159.192.6 на HEL было «Telegram ✔0/✘4», хотя YouTube 7/0).
+// Записи ветки TG-туннеля (ключ сети с суффиксом «#tg») флагом не затрагиваются.
+var ignoreTelegramSvc atomic.Bool
+
+// SetTGSvcIgnore включает/выключает игнорирование записей о Telegram при выборе стратегий основного туннеля.
+func SetTGSvcIgnore(on bool) { ignoreTelegramSvc.Store(on) }
+
+// ServiceStat возвращает счётчики «дошёл / не дошёл» сервиса svc через стратегию sid в сети nk.
+func (m *Memory) ServiceStat(nk, sid, svc string) (ok, fail int) {
+	if m == nil {
+		return 0, 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.Svc[nk+"|"+sid+"|"+svc]; s != nil {
+		return s.OK, s.Fail
+	}
+	return 0, 0
+}
+
 // RecordService запоминает, дошёл ли сервис svc через стратегию sid в сети nk.
 func (m *Memory) RecordService(nk, sid, svc string, ok bool) {
 	if m == nil {
@@ -87,6 +108,9 @@ func (m *Memory) svcBonusLocked(nk, sid string) float64 {
 			continue
 		}
 		svc := strings.TrimPrefix(k, prefix)
+		if ignoreTelegramSvc.Load() && !strings.HasSuffix(nk, "#tg") && strings.Contains(strings.ToLower(svc), "telegram") {
+			continue
+		}
 		w := weight(svc)
 		rate := float64(st.OK+1) / float64(st.OK+st.Fail+2)
 		if strings.Contains(strings.ToLower(svc), "youtube") && st.Fail >= 3 && st.OK == 0 {

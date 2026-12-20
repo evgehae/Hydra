@@ -260,6 +260,7 @@ class HydraVpnService : VpnService() {
                 prefsNow.lastPingMs = rtt
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
                 try { watchSlotConnect(prefsNow, raw) } catch (_: Throwable) { }
+                try { watchTgTunnel(prefsNow) } catch (_: Throwable) { }
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L
                     ytFailStreak = 0 // патч 44: после перезапуска «первый провал» не складывается со старым
@@ -1203,6 +1204,23 @@ private fun effectiveProtocol(): String {
     @Volatile private var serviceCheckRunning = false
     @Volatile private var lastHealthSig = ""
     @Volatile private var lastHealthLogAt = 0L
+
+    // Патч 104: TG-туннель принят, Telegram через него уже идёт, а «TG ✘» от проверки основного туннеля мог остаться с момента
+    // до принятия: следующая плановая проверка через минуты (20.12: ✘ в 09:51, зелёное только в 09:58). Первый переход
+    // в «up» запускает проверку сервисов почти сразу.
+    @Volatile private var tgTunWasUp = false
+    private fun watchTgTunnel(prefs: Prefs) {
+        if (!prefs.tgTunnel) { tgTunWasUp = false; return }
+        val up = mobile.Mobile.tgTunnelState().startsWith("up")
+        if (up && !tgTunWasUp) {
+            jlog("TG-туннель принят — запускаю проверку сервисов сразу, чтобы статус Telegram обновился")
+            handler.postDelayed({
+                pendingImmediateCheck = true
+                maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
+            }, 2_000)
+        }
+        tgTunWasUp = up
+    }
 
     private fun maybeServiceCheck(prefs: Prefs, force: Boolean = false) {
         if (!prefs.autoHeal && !force && !pendingImmediateCheck) return

@@ -51,6 +51,7 @@ type tgMgr struct {
 	split   *tgSplit
 	main    *hydra.Engine
 	gateWas bool // проверка Telegram основного туннеля до включения TG-туннеля
+	mem     *hydra.Memory // патч 105: ОБЩАЯ база опыта (memory.json); ветка TG-туннеля — ключ сети с суффиксом «#tg»
 	ctx     context.Context
 	cancel  context.CancelFunc
 
@@ -63,6 +64,7 @@ type tgMgr struct {
 	colo   string
 	rttMs  int64
 	since  time.Time
+	lastOK time.Time // патч 103: когда Telegram через TG-туннель последний раз прошёл настоящую проверку
 }
 
 var (
@@ -75,6 +77,48 @@ var (
 
 func tgAccPath(dir, id string) string { return filepath.Join(dir, id+".json") }
 
+// tgNetKey — ключ сети для ветки TG-туннеля в общей базе опыта: тот же ключ, что у основного, с суффиксом «#tg».
+// Префиксы «cell:»/«wifi:» сохраняются, поэтому разбор ключа в ядре не ломается.
+func tgNetKey() string { return currentNetKey() + "#tg" }
+
+// noteService записывает в общую базу, прошёл ли Telegram через текущий вход TG-туннеля, и надолго отодвигает вход,
+// который в этой сети ни разу не пропустил Telegram (раньше отодвигался на 4 минуты и возвращался в очередь).
+func (m *tgMgr) noteService(e *hydra.Engine, ok bool) {
+	if m.mem == nil {
+		return
+	}
+	sid := e.Status().Strategy
+	if sid == "" {
+		return
+	}
+	nk := tgNetKey()
+	m.mem.RecordService(nk, sid, "Telegram", ok)
+	if !ok {
+		if okN, failN := m.mem.ServiceStat(nk, sid, "Telegram"); okN == 0 && failN >= 2 {
+			m.mem.MarkDead(nk, sid, 3*time.Hour)
+			tgLog("🛰 TG-туннель: вход %s ни разу не пропустил Telegram в этой сети — не пробую 3 часа", sid)
+		}
+	}
+}
+
+// Патч 103: хроника TG-туннеля. Журнал в отчёте короткий и поиск входа в нём теряется, поэтому события TG-туннеля
+// дополнительно хранятся отдельно (последние 40) и попадают в отчёт целиком.
+var (
+	tgEvMu   sync.Mutex
+	tgEvents []string
+)
+
+func tgLog(format string, a ...any) {
+	hydra.Logf(format, a...)
+	line := time.Now().Format("15:04:05") + " " + fmt.Sprintf(format, a...)
+	tgEvMu.Lock()
+	tgEvents = append(tgEvents, line)
+	if len(tgEvents) > 40 {
+		tgEvents = tgEvents[len(tgEvents)-40:]
+	}
+	tgEvMu.Unlock()
+}
+
 func (m *tgMgr) setStatus(s string) {
 	m.mu.Lock()
 	m.status = s
@@ -82,19 +126,19 @@ func (m *tgMgr) setStatus(s string) {
 }
 
 // startTGTunnel запускает менеджер TG-туннеля рядом с основным движком.
-func startTGTunnel(dir string, split *tgSplit, main *hydra.Engine, gateWas bool) {
+func startTGTunnel(dir string, split *tgSplit, main *hydra.Engine, gateWas bool, mem *hydra.Memory) {
 	stopTGTunnel()
 	_, colos := currentTGTunnel()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &tgMgr{dir: dir, colos: colos, split: split, main: main, gateWas: gateWas, ctx: ctx, cancel: cancel, status: "запуск"}
+	m := &tgMgr{dir: dir, colos: colos, split: split, main: main, gateWas: gateWas, mem: mem, ctx: ctx, cancel: cancel, status: "запуск"}
 	tgMu.Lock()
 	tgCur = m
 	tgMu.Unlock()
-	hydra.Logf("🛰 TG-туннель включён: Telegram → дата-центр %s, остальное → основной туннель", colos)
+	tgLog("🛰 TG-туннель включён: Telegram → дата-центр %s, остальное → основной туннель", colos)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				hydra.Logf("💥 паника TG-туннеля: %v", r)
+				tgLog("💥 паника TG-туннеля: %v", r)
 			}
 		}()
 		m.loop()
@@ -111,6 +155,7 @@ func stopTGTunnel() {
 		return
 	}
 	m.cancel()
+	hydra.SetTGSvcIgnore(false)
 	m.split.route.Store(false)
 	m.split.tg.Store(nil)
 	m.mu.Lock()
@@ -204,11 +249,11 @@ func (m *tgMgr) register() string {
 		m.setStatus("регистрирую новый аккаунт для Telegram…")
 		res := registerReport(path, true)
 		if strings.HasPrefix(res, "OK") {
-			hydra.Logf("🛰 TG-туннель: зарегистрирован аккаунт %s", id)
+			tgLog("🛰 TG-туннель: зарегистрирован аккаунт %s", id)
 			return id
 		}
 		first := strings.SplitN(res, "\n", 2)[0]
-		hydra.Logf("🛰 TG-туннель: регистрация не удалась (%s)", first)
+		tgLog("🛰 TG-туннель: регистрация не удалась (%s)", first)
 		return ""
 	}
 	return ""
@@ -230,7 +275,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 	wgp := hydra.NewWGPool(acc)
 	runner, rerr := hydra.NewWGPoolRunner(wgp)
 	if rerr != nil {
-		hydra.Logf("🛰 TG-туннель %s: %v", id, rerr)
+		tgLog("🛰 TG-туннель %s: %v", id, rerr)
 		return false
 	}
 	strategies := hydra.WGStrategies(acc)
@@ -246,7 +291,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 			}
 		}
 	}
-	mem, _ := hydra.LoadMemory(filepath.Join(m.dir, "tg_memory.json"))
+	mem := m.mem // одна база опыта на всё приложение (не отдельный файл TG-туннеля)
 
 	cfg := hydra.DefaultEngineConfig()
 	cfg.LocalIP = ip
@@ -254,7 +299,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 	cfg.Runner = runner
 	cfg.Policy = &hydra.ColoPolicy{Allow: hydra.ParseColoList(m.colos)}
 	cfg.Mem = mem
-	cfg.NetKey = currentNetKey
+	cfg.NetKey = tgNetKey
 	cfg.SoftFallback = false
 	cfg.DropV6 = true
 	cfg.ServiceGate = false // Telegram проверяем сами и меняем вход, а не банем весь дата-центр
@@ -273,7 +318,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 		defer close(done)
 		defer func() {
 			if r := recover(); r != nil {
-				hydra.Logf("💥 паника движка TG-туннеля: %v", r)
+				tgLog("💥 паника движка TG-туннеля: %v", r)
 			}
 		}()
 		e.Run(ectx)
@@ -316,7 +361,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 				cleanup()
 				return false
 			}
-			hydra.Logf("🛰 TG-туннель %s: не подключился к %s за %d с", id, m.colos, int(tgUpWait.Seconds()))
+			tgLog("🛰 TG-туннель %s: не подключился к %s за %d с", id, m.colos, int(tgUpWait.Seconds()))
 			cleanup()
 			m.noteFail(id, 1)
 			return false
@@ -327,8 +372,9 @@ func (m *tgMgr) tryAccount(id string) bool {
 			// выбыл: Telegram возвращается на основной туннель
 			m.split.route.Store(false)
 			m.split.tg.Store(nil)
+			hydra.SetTGSvcIgnore(false)
 			m.main.SetServiceGate(m.gateWas)
-			hydra.Logf("🛰 TG-туннель %s выбыл — Telegram снова идёт через основной туннель, ищу замену", id)
+			tgLog("🛰 TG-туннель %s выбыл — Telegram снова идёт через основной туннель, ищу замену", id)
 			cleanup()
 			return true
 		}
@@ -336,7 +382,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 			cleanup()
 			return false
 		}
-		hydra.Logf("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход", id, s.Strategy, s.Colo)
+		tgLog("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход", id, s.Strategy, s.Colo)
 		prev = s.Strategy
 		if e.SkipCurrent() == "" { // нечем отодвинуть (нет памяти) — дальше пробовать нечего
 			break
@@ -374,6 +420,12 @@ func (m *tgMgr) verify(e *hydra.Engine) bool {
 			continue
 		}
 		_, tg := parseChecks(res)
+		m.noteService(e, tg)
+		if tg {
+			m.mu.Lock()
+			m.lastOK = time.Now()
+			m.mu.Unlock()
+		}
 		return tg
 	}
 	return false
@@ -383,6 +435,7 @@ func (m *tgMgr) verify(e *hydra.Engine) bool {
 func (m *tgMgr) accept(id string, port *splitPort, s hydra.Status) {
 	m.split.tg.Store(port)
 	m.split.route.Store(true)
+	hydra.SetTGSvcIgnore(true) // основной за Telegram не отвечает: старые «Telegram ✘» не занижают оценку его стратегий
 	m.main.SetServiceGate(false) // основной туннель за Telegram больше не отвечает: не банить из-за него дата-центры
 	tgStateMu.Lock()
 	st := tgLoadStateLocked(m.dir)
@@ -394,10 +447,11 @@ func (m *tgMgr) accept(id string, port *splitPort, s hydra.Status) {
 	tgStateMu.Unlock()
 	m.mu.Lock()
 	m.up = true
+	m.lastOK = time.Now()
 	m.acc, m.strat, m.colo, m.rttMs, m.since = id, s.Strategy, s.Colo, s.RTT.Milliseconds(), time.Now()
 	m.status = fmt.Sprintf("работает: %s, %s, %d мс", s.Colo, s.Strategy, s.RTT.Milliseconds())
 	m.mu.Unlock()
-	hydra.Logf("🛰 TG-туннель ✔ принят: %s, %s, дата-центр %s, пинг %d мс — пакеты Telegram идут через него", id, s.Strategy, s.Colo, s.RTT.Milliseconds())
+	tgLog("🛰 TG-туннель ✔ принят: %s, %s, дата-центр %s, пинг %d мс — пакеты Telegram идут через него", id, s.Strategy, s.Colo, s.RTT.Milliseconds())
 }
 
 // monitor следит за принятым туннелем. Возвращается, когда его нужно заменить или всё остановлено.
@@ -418,7 +472,7 @@ func (m *tgMgr) monitor(e *hydra.Engine, id string) {
 				downSince = time.Now()
 			}
 			if time.Since(downSince) > 25*time.Second {
-				hydra.Logf("🛰 TG-туннель %s: нет связи больше 25 с", id)
+				tgLog("🛰 TG-туннель %s: нет связи больше 25 с", id)
 				return
 			}
 			continue
@@ -437,7 +491,7 @@ func (m *tgMgr) monitor(e *hydra.Engine, id string) {
 			continue
 		}
 		bad++
-		hydra.Logf("🛰 TG-туннель %s: проверка Telegram не прошла (%d из 2)", id, bad)
+		tgLog("🛰 TG-туннель %s: проверка Telegram не прошла (%d из 2)", id, bad)
 		if bad >= 2 {
 			m.noteFail(id, 1)
 			return
@@ -456,14 +510,32 @@ func (m *tgMgr) noteFail(id string, n int) {
 	}
 	st.Fails[id] += n
 	if st.Fails[id] >= 3 {
-		os.Remove(tgAccPath(m.dir, id))
-		delete(st.Fails, id)
-		if st.GoodAcc == id {
-			st.GoodAcc, st.GoodStrat = "", ""
+		if n < 99 && tgAccountCount(m.dir) <= 1 {
+			// Патч 104: единственный аккаунт не удаляем, пока нет замены: регистрация бывает недоступна (20.12: HTTP 403, обрыв),
+			// и без аккаунта у TG-туннеля не осталось бы ничего. Второй аккаунт регистрируется в cycle().
+			st.Fails[id] = 2
+			tgLog("🛰 TG-туннель: аккаунт %s не даёт Telegram, но он единственный — оставляю, пока не зарегистрирован второй", id)
+		} else {
+			os.Remove(tgAccPath(m.dir, id))
+			delete(st.Fails, id)
+			if st.GoodAcc == id {
+				st.GoodAcc, st.GoodStrat = "", ""
+			}
+			tgLog("🛰 TG-туннель: аккаунт %s не даёт Telegram — удалён, зарегистрирую новый", id)
 		}
-		hydra.Logf("🛰 TG-туннель: аккаунт %s не даёт Telegram — удалён, зарегистрирую новый", id)
 	}
 	tgSaveStateLocked(m.dir, st)
+}
+
+// tgAccountCount — сколько аккаунтов TG-туннеля сейчас лежит в каталоге.
+func tgAccountCount(dir string) int {
+	n := 0
+	for i := 1; i <= tgMaxAcc+2; i++ {
+		if _, err := os.Stat(tgAccPath(dir, fmt.Sprintf("tg_%d", i))); err == nil {
+			n++
+		}
+	}
+	return n
 }
 
 func tgLoadState(dir string) *tgState {
@@ -518,6 +590,13 @@ func tgTunnelDiag() string {
 	out := fmt.Sprintf("🛰 TG-туннель: %s (дата-центр %s)\n", m.status, m.colos)
 	out += fmt.Sprintf("   развилка: в TG-туннель %d пак., в основной %d пак., потеряно %d\n",
 		m.split.toTG.Load(), m.split.toMain.Load(), m.split.dropped.Load())
+	out += "   хроника TG-туннеля (последние события):\n"
+	tgEvMu.Lock()
+	for _, l := range tgEvents {
+		out += "     " + l + "\n"
+	}
+	tgEvMu.Unlock()
+	out += "   опыт TG-туннеля в этой сети (общая база, ветка " + tgNetKey() + "):\n" + m.mem.ServiceMatrix(tgNetKey())
 	return out
 }
 
@@ -550,21 +629,36 @@ func tgMergeCheck(res string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	tres := e.ServiceCheck(ctx)
-	if strings.Contains(tres, "проверять нечего") || strings.Contains(tres, "уже выполняется") ||
-		strings.Contains(tres, "очередь проб переполнена") || strings.Contains(tres, "проверка прервана") {
-		return res
-	}
+	busy := strings.Contains(tres, "проверять нечего") || strings.Contains(tres, "уже выполняется") ||
+		strings.Contains(tres, "очередь проб переполнена") || strings.Contains(tres, "проверка прервана")
 	tg := map[string]string{}
-	for _, l := range strings.Split(tres, "\n") {
-		t := strings.TrimSpace(l)
-		if isCheckLine(t) && strings.Contains(t, "Telegram") {
-			tg[tgLineName(t)] = t
+	if !busy {
+		for _, l := range strings.Split(tres, "\n") {
+			t := strings.TrimSpace(l)
+			if isCheckLine(t) && strings.Contains(t, "Telegram") {
+				tg[tgLineName(t)] = t
+			}
 		}
 	}
-	if len(tg) == 0 {
-		return res
-	}
 	lines := strings.Split(res, "\n")
+	if len(tg) == 0 {
+		// Патч 103: проверку TG-туннеля сейчас выполнить нельзя (занята его же перепроверкой) — берём последний успех,
+		// если он свежий. Раньше возвращался результат основного туннеля, и Telegram ✘ показывался при рабочем Telegram.
+		m.mu.Lock()
+		fresh := !m.lastOK.IsZero() && time.Since(m.lastOK) < 3*time.Minute
+		m.mu.Unlock()
+		if !fresh {
+			return res
+		}
+		for i, l := range lines {
+			t := strings.TrimSpace(l)
+			if isCheckLine(t) && strings.Contains(t, "Telegram") {
+				t = "✔" + strings.TrimPrefix(strings.TrimPrefix(t, "✘"), "✔")
+				lines[i] = "  " + t + "  [через TG-туннель, по недавней проверке]"
+			}
+		}
+		return tgRecount(lines)
+	}
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
 		if isCheckLine(t) && strings.Contains(t, "Telegram") {
@@ -573,6 +667,11 @@ func tgMergeCheck(res string) string {
 			}
 		}
 	}
+	return tgRecount(lines)
+}
+
+// tgRecount пересчитывает строку «Доступно N из M.» по строкам проверок.
+func tgRecount(lines []string) string {
 	okN, badN := 0, 0
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
