@@ -21,6 +21,10 @@ object AppPreset {
         // Instagram (патч 50: по умолчанию в туннеле) и Threads
         "com.instagram.android", "com.instagram.lite", "com.instagram.barcelona",
         "com.google.android.youtube", "app.revanced.android.youtube", "com.vanced.android.youtube",
+        // патч 111: приложение Google (поиск, Gemini и ассистент) и Google Фото
+        "com.google.android.googlequicksearchbox", "com.google.android.apps.photos",
+        // TikTok (глобальная, азиатская и Lite-версии)
+        "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go",
         // YouTube на ТВ и его клиенты (SmartTube, YouTube Next и др.), плеер ottplay
         "com.google.android.youtube.tv", "org.smarttube.alex", "com.liskovsoft.smarttubetv", "com.liskovsoft.smarttubetv.beta",
         "com.teamsmart.videomanager.tv", "com.ottplay.ottplay",
@@ -29,6 +33,8 @@ object AppPreset {
         // root-инструменты
         "com.topjohnwu.magisk", "io.github.vvb2060.magisk", "io.github.a13e300.ksuwebui", "org.matrix.vector.manager",
         "org.lsposed.manager", "ru.dcghtvus.whpxteczs",
+        // патч 111: Termux (git pull и установка патчей идут из него)
+        "com.termux", "com.termux.api",
         // игры Supercell
         "com.supercell.clashofclans", "com.supercell.brawlstars", "com.supercell.clashroyale", "com.supercell.squadbusters"
     )
@@ -36,7 +42,8 @@ object AppPreset {
     /** Подписи (в нижнем регистре): приложение берём, если в подписи есть ВСЕ слова из группы. */
     private val labelGroups = listOf(
         listOf("lucky", "patcher"), listOf("grok"), listOf("magisk"), listOf("lsposed"), listOf("xnxx"),
-        listOf("smarttube"), listOf("youtube"), listOf("ottplay"), listOf("instagram")
+        listOf("smarttube"), listOf("youtube"), listOf("ottplay"), listOf("instagram"),
+        listOf("tiktok"), listOf("termux")
     )
 
     private fun installed(ctx: Context, pkg: String): Boolean =
