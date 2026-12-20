@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Патч 110: при переустановке (резервная копия Google) возвращается только накопленный опыт сетей.
+     Аккаунты WARP, ключи и настройки в копию не попадают. -->
+<full-backup-content>
+    <include domain="file" path="memory.json" />
+</full-backup-content>

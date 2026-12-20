@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -143,10 +144,12 @@ func (m *Memory) ExportPriors() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	type outRec struct {
-		Seeds []string `json:"seeds"`
-		Colos []string `json:"colos,omitempty"`
+		Seeds  []string          `json:"seeds"`
+		Colos  []string          `json:"colos,omitempty"`
+		EPColo map[string]string `json:"epcolo,omitempty"` // патч 110: адрес → дата-центр у этого оператора
 	}
 	res := map[string]*outRec{}
+	isTG := func(net string) bool { return strings.HasSuffix(net, "#tg") }
 	score := map[string]map[string]int{}
 	colos := map[string]map[string]int{}
 	add := func(key, id string, w int) {
@@ -157,6 +160,9 @@ func (m *Memory) ExportPriors() string {
 	}
 	for net, list := range m.Hall {
 		key := net
+		if isTG(net) { // ветка TG-туннеля считается по Telegram (ниже), а не по тому, что движок просто подключился
+			continue
+		}
 		if len(net) > 5 && net[:5] == "wifi:" {
 			key = "wifi:*"
 		} else if len(net) < 5 || net[:5] != "cell:" {
@@ -175,6 +181,9 @@ func (m *Memory) ExportPriors() string {
 	}
 	for net, sts := range m.Nets {
 		key := net
+		if isTG(net) {
+			continue
+		}
 		if len(net) > 5 && net[:5] == "wifi:" {
 			key = "wifi:*"
 		} else if len(net) < 5 || net[:5] != "cell:" {
@@ -184,6 +193,37 @@ func (m *Memory) ExportPriors() string {
 			if st.OK >= 2 && st.Fail <= st.OK {
 				add(key, id, st.OK)
 			}
+		}
+	}
+	// Патч 110: входы TG-туннеля, на которых Telegram реально проходил (по сети «cell:…#tg»)
+	for k, st := range m.Svc {
+		parts := strings.Split(k, "|")
+		if len(parts) != 3 || !isTG(parts[0]) || !strings.Contains(strings.ToLower(parts[2]), "telegram") {
+			continue
+		}
+		if len(parts[0]) < 5 || parts[0][:5] != "cell:" {
+			continue
+		}
+		if st.OK >= 2 && st.Fail <= st.OK {
+			add(parts[0], parts[1], st.OK*2)
+		}
+	}
+	// Патч 110: в какой дата-центр ведёт адрес у оператора (свежее двух суток), по базовой сети
+	epc := map[string]map[string]coloRec{}
+	for k, r := range m.EPColo {
+		i := strings.Index(k, "|")
+		if i < 0 || time.Since(r.At) > 48*time.Hour {
+			continue
+		}
+		nk, ep := strings.TrimSuffix(k[:i], "#tg"), k[i+1:]
+		if len(nk) < 5 || nk[:5] != "cell:" || r.Colo == "" {
+			continue
+		}
+		if epc[nk] == nil {
+			epc[nk] = map[string]coloRec{}
+		}
+		if old, ok := epc[nk][ep]; !ok || r.At.After(old.At) {
+			epc[nk][ep] = r
 		}
 	}
 	top := func(mp map[string]int, n int) []string {
@@ -199,6 +239,15 @@ func (m *Memory) ExportPriors() string {
 	}
 	for key, sc := range score {
 		res[key] = &outRec{Seeds: top(sc, 25), Colos: top(colos[key], 3)}
+	}
+	for nk, mp := range epc {
+		if res[nk] == nil {
+			res[nk] = &outRec{Seeds: []string{}}
+		}
+		res[nk].EPColo = map[string]string{}
+		for ep, r := range mp {
+			res[nk].EPColo[ep] = r.Colo
+		}
 	}
 	b, err := json.MarshalIndent(res, "", "  ")
 	if err != nil {

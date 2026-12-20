@@ -36,6 +36,23 @@ type remotePrior struct {
 	FloorMs int               `json:"floor_ms"` // минимальное ожидание ответа туннеля
 	Colos   []string          `json:"colos"`    // предпочтительные дата-центры по порядку
 	Genes   map[string][2]int `json:"genes"`    // стартовые гены: "wg.sig=h3": [успехов, сбоев]
+	// Патч 110: в какой дата-центр ведёт адрес «ip:порт» у этого оператора (опыт отчётов телефонов). Не отменяет живой опыт,
+	// а только помогает с первой минуты: TG-туннель сначала пробует адреса, которые ведут в нужные ему дата-центры.
+	EPColo map[string]string `json:"epcolo,omitempty"`
+}
+
+// remoteEPColo — дата-центр адреса по общей базе («» — неизвестно). Для ветки «#tg» берётся запись базовой сети.
+func remoteEPColo(nk, ep string) string {
+	r, ok := remoteFor(nk)
+	if !ok || r.EPColo[ep] == "" {
+		if i := len(nk) - len("#tg"); i > 0 && nk[i:] == "#tg" {
+			r, ok = remoteFor(nk[:i])
+		}
+	}
+	if !ok {
+		return ""
+	}
+	return r.EPColo[ep]
 }
 
 var (

@@ -182,7 +182,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
         lines.filter { it.contains("🔀") || it.contains("👤") }.takeLast(8).forEach { sb.append("  ").append(it.take(160)).append('\n') }
     }
     // рабочие стратегии по сетям (то, что раньше уходило отдельной кнопкой «Поделиться опытом»)
-    try { Priors.export().let { if (it.isNotBlank()) sb.append("\n--- опыт сети (priors) ---\n").append(it.take(6000)).append('\n') } } catch (_: Throwable) {}
+    try { Priors.export().let { if (it.isNotBlank()) sb.append("\n--- опыт сети (priors) ---\n").append(it.take(30000)).append('\n') } } catch (_: Throwable) {}
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
     sb.append(try { appTrafficReport() } catch (t: Throwable) { "" })

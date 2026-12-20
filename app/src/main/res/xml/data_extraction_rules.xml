@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Патч 110: Android 12+. Облачная копия и перенос на новый телефон — только опыт сетей (memory.json). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="memory.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="memory.json" />
+    </device-transfer>
+</data-extraction-rules>

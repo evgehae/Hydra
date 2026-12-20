@@ -52,7 +52,12 @@ func (m *Memory) tgBonusLocked(net string, s Strategy) float64 {
 	if ep == "" {
 		return bonus
 	}
+	w := 1.0
 	kc := m.knownColoLocked(net, ep)
+	if kc == "" { // патч 110: своих сведений нет — берём опыт других телефонов этого оператора (слабее живого)
+		kc = remoteEPColo(net, ep)
+		w = 0.6
+	}
 	if kc == "" {
 		return bonus
 	}
@@ -62,8 +67,8 @@ func (m *Memory) tgBonusLocked(net string, s Strategy) float64 {
 	}
 	for _, c := range allow {
 		if strings.EqualFold(c, kc) {
-			return bonus + 0.3
+			return bonus + 0.3*w
 		}
 	}
-	return bonus - 0.6
+	return bonus - 0.6*w
 }
