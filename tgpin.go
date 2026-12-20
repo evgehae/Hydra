@@ -31,6 +31,23 @@ func (m *Memory) tgBonusLocked(net string, s Strategy) float64 {
 	if pin, _ := tgPin.Load().(string); pin != "" && pin == s.ID {
 		bonus += 5
 	}
+	// Патч 108: собственный опыт TG-ветки с Telegram важнее общих бонусов. Вход, на котором Telegram в этой сети чаще
+	// молчал, чем отвечал (МТС 20.12: 188.114.97.3 — 1/7, 188.114.96.41 — 1/8), не должен снова идти впереди непробованных.
+	// Вход, который стабильно пропускал (Билайн Wi-Fi: 188.114.96.41 — 11/0), наоборот, идёт впереди.
+	prefix := net + "|" + s.ID + "|"
+	tgOK, tgFail := 0, 0
+	for k, st := range m.Svc {
+		if strings.HasPrefix(k, prefix) && strings.Contains(strings.ToLower(k[len(prefix):]), "telegram") {
+			tgOK += st.OK
+			tgFail += st.Fail
+		}
+	}
+	switch {
+	case tgFail >= 4 && tgOK*3 < tgFail:
+		bonus -= 1.0
+	case tgOK >= 3 && tgFail*3 <= tgOK:
+		bonus += 0.5
+	}
 	ep := s.Params["endpoint"]
 	if ep == "" {
 		return bonus

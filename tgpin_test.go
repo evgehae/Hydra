@@ -35,3 +35,27 @@ func TestTGRankPinAndBaseColo(t *testing.T) {
 		t.Log("порядок основной ветки совпал случайно")
 	}
 }
+
+// Патч 108: вход, на котором Telegram в TG-ветке чаще молчал, идёт после непробованного, а проверенный — впереди.
+func TestTGRankOwnTelegramExperience(t *testing.T) {
+	mem, _ := LoadMemory("")
+	tg := "cell:25001#tg"
+	SetTGPin("")
+	SetTGColoHint("FRA,AMS,HKG")
+	bad := Strategy{ID: "wg/188.114.97.3:2408/h3", Transport: "wg", Params: map[string]string{"endpoint": "188.114.97.3"}}
+	fresh := Strategy{ID: "wg/8.47.69.1:2408/s3", Transport: "wg", Params: map[string]string{"endpoint": "8.47.69.1"}}
+	good := Strategy{ID: "wg/188.114.96.41:2408/h3", Transport: "wg", Params: map[string]string{"endpoint": "188.114.96.41"}}
+	for i := 0; i < 6; i++ {
+		mem.RecordService(tg, bad.ID, "Telegram", false)
+	}
+	for i := 0; i < 4; i++ {
+		mem.RecordService(tg, good.ID, "Telegram", true)
+	}
+	r := mem.Rank(tg, []Strategy{bad, fresh, good})
+	if r[0].ID != good.ID {
+		t.Fatalf("проверенный вход должен быть первым, получили %q", r[0].ID)
+	}
+	if r[len(r)-1].ID != bad.ID {
+		t.Fatalf("вход с провалами Telegram должен быть последним, получили %q", r[len(r)-1].ID)
+	}
+}
