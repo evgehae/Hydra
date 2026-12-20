@@ -33,16 +33,39 @@ import (
 //   4. Принятый туннель перепроверяется; два провала подряд — он заменяется, негодный аккаунт со временем удаляется.
 
 const (
-	tgMaxAcc   = 4                // сколько аккаунтов TG-туннеля держим
-	tgMaxSkips = 5                // сколько входов одного аккаунта пробуем
-	tgUpWait   = 20 * time.Second // сколько ждём подключения одного входа (патч 102: было 45 с — поиск занимал минуты)
-	tgRegGap   = 2 * time.Minute  // не чаще одной регистрации за это время
+	tgMaxAcc    = 4                // сколько аккаунтов TG-туннеля держим
+	tgMaxSkips  = 5                // сколько входов одного аккаунта пробуем
+	tgUpWait    = 20 * time.Second // сколько ждём подключения одного входа (патч 102: было 45 с — поиск занимал минуты)
+	tgRegGap    = 2 * time.Minute  // не чаще одной регистрации за это время
+	tgConnTries = 3                // патч 106: сколько окон tgUpWait подряд ждём подключения, прежде чем сменить аккаунт
+	tgGoodKeep  = 12               // патч 106: сколько сетей помним с «хорошим входом»
 )
 
+// tgGood — вход, на котором Telegram последний раз проходил в конкретной сети (патч 106: раньше был один на все сети,
+// и после смены Wi-Fi ↔ мобильная или оператора запоминание мешало, а не помогало).
+type tgGood struct {
+	Acc   string `json:"acc"`
+	Strat string `json:"strat"`
+	Colo  string `json:"colo,omitempty"`
+	At    int64  `json:"at,omitempty"`
+}
+
 type tgState struct {
-	GoodAcc   string         `json:"goodAcc,omitempty"`
-	GoodStrat string         `json:"goodStrat,omitempty"`
-	Fails     map[string]int `json:"fails,omitempty"`
+	GoodAcc   string            `json:"goodAcc,omitempty"`   // старый формат: один на все сети
+	GoodStrat string            `json:"goodStrat,omitempty"` // старый формат
+	Good      map[string]tgGood `json:"good,omitempty"`      // патч 106: по ключу базовой сети (cell:25002, wifi:…)
+	Fails     map[string]int    `json:"fails,omitempty"`
+}
+
+// goodFor — проверенный вход для сети net; файл старого формата (без Good) используется, пока новых записей нет.
+func (st *tgState) goodFor(net string) (acc, strat string) {
+	if g, ok := st.Good[net]; ok && g.Strat != "" {
+		return g.Acc, g.Strat
+	}
+	if len(st.Good) == 0 {
+		return st.GoodAcc, st.GoodStrat
+	}
+	return "", ""
 }
 
 type tgMgr struct {
@@ -50,10 +73,12 @@ type tgMgr struct {
 	colos   string
 	split   *tgSplit
 	main    *hydra.Engine
-	gateWas bool // проверка Telegram основного туннеля до включения TG-туннеля
+	gateWas bool          // проверка Telegram основного туннеля до включения TG-туннеля
 	mem     *hydra.Memory // патч 105: ОБЩАЯ база опыта (memory.json); ветка TG-туннеля — ключ сети с суффиксом «#tg»
 	ctx     context.Context
 	cancel  context.CancelFunc
+
+	verifyFailed bool // патч 106: в этом проходе хотя бы один живой вход не пропустил Telegram
 
 	mu     sync.Mutex
 	status string
@@ -129,6 +154,7 @@ func (m *tgMgr) setStatus(s string) {
 func startTGTunnel(dir string, split *tgSplit, main *hydra.Engine, gateWas bool, mem *hydra.Memory) {
 	stopTGTunnel()
 	_, colos := currentTGTunnel()
+	hydra.SetTGColoHint(colos) // патч 106: Rank в ветке «#tg» сначала пробует адреса, которые по базовой сети ведут в эти дата-центры
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &tgMgr{dir: dir, colos: colos, split: split, main: main, gateWas: gateWas, mem: mem, ctx: ctx, cancel: cancel, status: "запуск"}
 	tgMu.Lock()
@@ -156,6 +182,7 @@ func stopTGTunnel() {
 	}
 	m.cancel()
 	hydra.SetTGSvcIgnore(false)
+	hydra.SetTGPin("")
 	m.split.route.Store(false)
 	m.split.tg.Store(nil)
 	m.mu.Lock()
@@ -167,15 +194,15 @@ func stopTGTunnel() {
 }
 
 func (m *tgMgr) loop() {
-	back := 20 * time.Second
+	back := 10 * time.Second
 	for m.ctx.Err() == nil {
 		ran := m.cycle()
 		if m.ctx.Err() != nil {
 			return
 		}
 		if ran {
-			back = 20 * time.Second
-		} else if back < 5*time.Minute {
+			back = 10 * time.Second
+		} else if back < 90*time.Second { // патч 106: было до 5 минут — после неудачного прохода Telegram ждал повтора по 320 с
 			back *= 2
 		}
 		m.setStatus(fmt.Sprintf("ищу, повтор через %d с", int(back.Seconds())))
@@ -188,10 +215,14 @@ func (m *tgMgr) loop() {
 }
 
 // cycle: перебирает аккаунты, пока не найдёт проверенный вход. true — туннель был принят в работу (и потом выбыл).
+//
+// Патч 106: сначала пробуем уже имеющиеся аккаунты (проверенный первым) и только потом регистрируем новый. Раньше при
+// каждом запуске (ползунок, смена сети) сперва шла регистрация ещё одного аккаунта: 4–60 с ожидания, а при ответе
+// Cloudflare 403 — и вовсе без подключения, хотя рабочий аккаунт и вход лежали в файле.
 func (m *tgMgr) cycle() bool {
 	st := tgLoadState(m.dir)
 	ids := m.accountIDs(st)
-	if len(ids) < 2 && len(ids) < tgMaxAcc && time.Since(tgLastReg) > tgRegGap {
+	if len(ids) == 0 {
 		if id := m.register(); id != "" {
 			ids = append(ids, id)
 		}
@@ -200,12 +231,21 @@ func (m *tgMgr) cycle() bool {
 		m.setStatus("нет аккаунтов WARP (регистрация не удалась)")
 		return false
 	}
+	m.verifyFailed = false
 	for _, id := range ids {
 		if m.ctx.Err() != nil {
 			return false
 		}
 		if m.tryAccount(id) {
 			return true
+		}
+	}
+	// Ни один аккаунт не дал рабочий вход. Новый аккаунт имеет смысл, только если Telegram не ответил на живом входе
+	// (выход зависит от аккаунта/IP). Если входы просто не подключались к нужным дата-центрам, новый аккаунт ничего не
+	// изменит, а лишние регистрации упираются в лимит Cloudflare.
+	if m.verifyFailed && m.ctx.Err() == nil && len(ids) < tgMaxAcc && time.Since(tgLastReg) > tgRegGap {
+		if id := m.register(); id != "" {
+			return m.tryAccount(id)
 		}
 	}
 	return false
@@ -221,8 +261,9 @@ func (m *tgMgr) accountIDs(st *tgState) []string {
 		}
 	}
 	// простая сортировка вставками: хороший первым, дальше по возрастанию провалов
+	goodAcc, _ := st.goodFor(currentNetKey())
 	score := func(id string) int {
-		if id == st.GoodAcc {
+		if id == goodAcc {
 			return -1
 		}
 		return st.Fails[id]
@@ -283,13 +324,14 @@ func (m *tgMgr) tryAccount(id string) bool {
 		return false
 	}
 	st := tgLoadState(m.dir)
-	if st.GoodAcc == id && st.GoodStrat != "" { // вход, на котором Telegram уже проходил, пробуем первым
-		for i, s := range strategies {
-			if s.ID == st.GoodStrat {
-				strategies = append([]hydra.Strategy{s}, append(strategies[:i:i], strategies[i+1:]...)...)
-				break
-			}
-		}
+	// Вход, на котором Telegram в ЭТОЙ сети уже проходил, пробуем первым. Прежний вариант (переставить его в начало
+	// списка стратегий) не работал: движок сам сортирует стратегии по памяти (Rank), порядок списка терялся. Теперь
+	// вход закрепляется в Rank (tgPin), и первой пробуется именно он.
+	if _, gs := st.goodFor(currentNetKey()); gs != "" {
+		hydra.SetTGPin(gs)
+		tgLog("🛰 TG-туннель: пробую первым вход, на котором Telegram здесь уже работал: %s", gs)
+	} else {
+		hydra.SetTGPin("")
 	}
 	mem := m.mem // одна база опыта на всё приложение (не отдельный файл TG-туннеля)
 
@@ -349,7 +391,8 @@ func (m *tgMgr) tryAccount(id string) bool {
 	}
 
 	prev := ""
-	for skip := 0; skip <= tgMaxSkips; skip++ {
+	verifyFails, connFails := 0, 0
+	for skip := 0; skip <= tgMaxSkips; {
 		if m.ctx.Err() != nil {
 			cleanup()
 			return false
@@ -361,11 +404,20 @@ func (m *tgMgr) tryAccount(id string) bool {
 				cleanup()
 				return false
 			}
-			tgLog("🛰 TG-туннель %s: не подключился к %s за %d с", id, m.colos, int(tgUpWait.Seconds()))
+			// Патч 106: «не подключился за 20 с» — это не вина аккаунта (адреса просто ведут не в те дата-центры), поэтому
+			// провал аккаунту не записывается, а окно ожидания повторяется: движок за это время перебирает следующие входы.
+			connFails++
+			tgLog("🛰 TG-туннель %s: не подключился к %s за %d с (%d из %d)", id, m.colos, int(tgUpWait.Seconds()), connFails, tgConnTries)
+			if connFails < tgConnTries {
+				continue
+			}
 			cleanup()
-			m.noteFail(id, 1)
+			if verifyFails > 0 { // до этого живые входы были и Telegram на них молчал — это уже вина выхода/аккаунта
+				m.noteFail(id, 1)
+			}
 			return false
 		}
+		connFails = 0
 		if m.verify(e) {
 			m.accept(id, port, s)
 			m.monitor(e, id)
@@ -383,7 +435,10 @@ func (m *tgMgr) tryAccount(id string) bool {
 			return false
 		}
 		tgLog("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход", id, s.Strategy, s.Colo)
+		verifyFails++
+		m.verifyFailed = true
 		prev = s.Strategy
+		skip++
 		if e.SkipCurrent() == "" { // нечем отодвинуть (нет памяти) — дальше пробовать нечего
 			break
 		}
@@ -435,11 +490,16 @@ func (m *tgMgr) verify(e *hydra.Engine) bool {
 func (m *tgMgr) accept(id string, port *splitPort, s hydra.Status) {
 	m.split.tg.Store(port)
 	m.split.route.Store(true)
-	hydra.SetTGSvcIgnore(true) // основной за Telegram не отвечает: старые «Telegram ✘» не занижают оценку его стратегий
+	hydra.SetTGSvcIgnore(true)   // основной за Telegram не отвечает: старые «Telegram ✘» не занижают оценку его стратегий
 	m.main.SetServiceGate(false) // основной туннель за Telegram больше не отвечает: не банить из-за него дата-центры
 	tgStateMu.Lock()
 	st := tgLoadStateLocked(m.dir)
 	st.GoodAcc, st.GoodStrat = id, s.Strategy
+	if st.Good == nil {
+		st.Good = map[string]tgGood{}
+	}
+	st.Good[currentNetKey()] = tgGood{Acc: id, Strat: s.Strategy, Colo: s.Colo, At: time.Now().Unix()}
+	tgPruneGood(st)
 	if st.Fails != nil {
 		delete(st.Fails, id)
 	}
@@ -521,10 +581,31 @@ func (m *tgMgr) noteFail(id string, n int) {
 			if st.GoodAcc == id {
 				st.GoodAcc, st.GoodStrat = "", ""
 			}
+			for k, g := range st.Good {
+				if g.Acc == id {
+					delete(st.Good, k)
+				}
+			}
 			tgLog("🛰 TG-туннель: аккаунт %s не даёт Telegram — удалён, зарегистрирую новый", id)
 		}
 	}
 	tgSaveStateLocked(m.dir, st)
+}
+
+// tgPruneGood оставляет не больше tgGoodKeep сетей с запомненным входом (самые свежие).
+func tgPruneGood(st *tgState) {
+	for len(st.Good) > tgGoodKeep {
+		oldK, oldT := "", int64(1<<62)
+		for k, g := range st.Good {
+			if g.At < oldT {
+				oldK, oldT = k, g.At
+			}
+		}
+		if oldK == "" {
+			return
+		}
+		delete(st.Good, oldK)
+	}
 }
 
 // tgAccountCount — сколько аккаунтов TG-туннеля сейчас лежит в каталоге.
@@ -590,6 +671,11 @@ func tgTunnelDiag() string {
 	out := fmt.Sprintf("🛰 TG-туннель: %s (дата-центр %s)\n", m.status, m.colos)
 	out += fmt.Sprintf("   развилка: в TG-туннель %d пак., в основной %d пак., потеряно %d\n",
 		m.split.toTG.Load(), m.split.toMain.Load(), m.split.dropped.Load())
+	if ga, gs := tgLoadState(m.dir).goodFor(currentNetKey()); gs != "" {
+		out += fmt.Sprintf("   запомненный вход для этой сети (пробуется первым при запуске): %s, аккаунт %s\n", gs, ga)
+	} else {
+		out += "   запомненного входа для этой сети пока нет\n"
+	}
 	out += "   хроника TG-туннеля (последние события):\n"
 	tgEvMu.Lock()
 	for _, l := range tgEvents {

@@ -408,9 +408,13 @@ func (m *Memory) Rank(net string, all []Strategy) []Strategy {
 	out := append([]Strategy(nil), all...)
 	agg := m.classAggLocked(net)
 	pref := preferFamilyForNet(net)
+	isTG := strings.HasSuffix(net, "#tg")
 	score := func(s Strategy) float64 {
 		st := m.Nets[net][s.ID]
 		adj := classAdj(agg, s.ID, st) + m.coloBonusLocked(net, s) + m.deadPenaltyLocked(net, s.ID) + m.hallBonusLocked(net, s.ID) + ipModeBonus(s)
+		if isTG {
+			adj += m.tgBonusLocked(net, s)
+		}
 		if sb := seedBonus(net, s.ID); sb > 0 && (st == nil || st.OK > 0 || st.Fail < 3) {
 			adj += sb
 		}
@@ -507,7 +511,18 @@ func (m *Memory) NoteColo(nk, ep, colo string) {
 func (m *Memory) KnownColo(nk, ep string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.knownColoLocked(nk, ep)
+}
+
+// Патч 106: в какой дата-центр попадает адрес, зависит от сети, а не от того, какой движок его пробовал. Ветка TG-туннеля
+// («…#tg») раньше не знала ничего о том, что основной движок давно выяснил про адреса этой сети, и каждый поиск входа
+// начинала вслепую: до 20 с на адрес, который заведомо ведёт в HEL (запрещён для TG-туннеля). Теперь при отсутствии
+// своей записи берётся запись базовой сети.
+func (m *Memory) knownColoLocked(nk, ep string) string {
 	r, ok := m.EPColo[nk+"|"+ep]
+	if (!ok || time.Since(r.At) > 6*time.Hour) && strings.HasSuffix(nk, "#tg") {
+		r, ok = m.EPColo[strings.TrimSuffix(nk, "#tg")+"|"+ep]
+	}
 	if !ok || time.Since(r.At) > 6*time.Hour {
 		return ""
 	}

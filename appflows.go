@@ -415,11 +415,23 @@ func AppFlowReport() string {
 // занимали YouTube-сайт и обновление с GitHub), поэтому не было видно главного: доходило ли приложение до видео и картинок
 // (googlevideo, ytimg), до адресов Gemini и до дата-центров Telegram. «нет ни одного соединения» значит: приложение
 // туда даже не пыталось (имя не разрешилось, ушло мимо туннеля или приложение остановилось раньше).
+// Патч 106: семейства игр Supercell. Игровой сервер — порт 9339, вход и ресурсы — обычный HTTPS. По строке
+// «нет ни одного соединения» у игрового сервера видно, что игра до него вообще не дошла (имя не подменено, приложение
+// не в туннеле или она держит старый адрес), а «SYN есть, данных нет» — что ретранслятор молчит.
+const (
+	famSupercellGame = "Игры Supercell: игровой сервер (порт 9339)"
+	famSupercellWeb  = "Игры Supercell: вход и ресурсы (443)"
+)
+
 func famOf(k flowKey) string {
 	if f := famOfName(ipNames[k.ip]); f != "" {
 		return f
 	}
 	a, b, c := k.ip[0], k.ip[1], k.ip[2]
+	// Патч 106: игры Supercell ходят на свой порт 9339 (адрес ретранслятора из hosts-пакета, DNS-имени у потока нет)
+	if k.proto == 6 && k.port == 9339 {
+		return famSupercellGame
+	}
 	// MTProto Telegram ходит на адреса без DNS-имени
 	if (a == 149 && b == 154 && c >= 160 && c <= 175) || (a == 91 && b == 108 && ((c >= 4 && c <= 19) || (c >= 56 && c <= 59))) ||
 		(a == 185 && b == 76 && c == 151) {
@@ -444,6 +456,9 @@ func famOfName(name string) string {
 		return "Gemini и ассистент Google"
 	case strings.Contains(n, "4pda"):
 		return "4PDA"
+	case strings.Contains(n, "supercell") || strings.Contains(n, "clashofclans") || strings.Contains(n, "brawlstars") ||
+		strings.Contains(n, "clashroyale") || strings.Contains(n, "boombeach") || strings.Contains(n, "mocogame"):
+		return famSupercellWeb
 	case strings.Contains(n, "telegram") || n == "t.me":
 		return "Telegram"
 	case strings.Contains(n, "googleapis") || strings.HasSuffix(n, "google.com") || strings.Contains(n, "gstatic") ||
@@ -452,6 +467,8 @@ func famOfName(name string) string {
 	}
 	return ""
 }
+
+func aggHas(agg map[string]*famAgg, name string) bool { return agg[name] != nil }
 
 type famAgg struct {
 	addrs, syn, synack, rst, empty int
@@ -488,6 +505,9 @@ func famReport(all []flowRow) string {
 	var b strings.Builder
 	b.WriteString("по семействам имён (куда приложения реально дошли через туннель):\n")
 	must := []string{"YouTube: видео (googlevideo)", "YouTube: картинки (ytimg, ggpht)", "Gemini и ассистент Google", "Telegram"}
+	if aggHas(agg, famSupercellWeb) || aggHas(agg, famSupercellGame) { // показываем «нет соединений» только когда игры вообще запускали
+		must = append(must, famSupercellGame, famSupercellWeb)
+	}
 	names := make([]string, 0, len(agg)+len(must))
 	for n := range agg {
 		names = append(names, n)
