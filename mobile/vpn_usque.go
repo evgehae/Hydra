@@ -233,7 +233,7 @@ func StartTunnel(dir string, tunFd int) string {
 			}
 			mem.Save()
 			if split != nil {
-				stopTGTunnel()
+				stopTGTunnelFor(split)
 			}
 			vpnMu.Lock()
 			if vpnEngine == e {

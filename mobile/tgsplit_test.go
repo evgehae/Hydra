@@ -97,3 +97,55 @@ func TestSplitRouting(t *testing.T) {
 	}
 	s.main.Close()
 }
+
+// Патч 109: принятый TG-порт переживает останов старой развилки и после перепривязки работает с новой.
+func TestTGPortSurvivesSplitShutdownAndRebind(t *testing.T) {
+	oldTun := &fakeTun{in: make(chan []byte, 8)}
+	oldSplit := newTGSplit(oldTun)
+	port := oldSplit.newTGPort()
+	oldSplit.tg.Store(port)
+	oldSplit.keepTG.Store(true)
+	oldSplit.main.Close() // выключение ползунка: закрывается основной порт и настоящий TUN
+	select {
+	case <-port.done:
+		t.Fatal("TG-порт не должен закрываться вместе со старой развилкой")
+	default:
+	}
+	newTun := &fakeTun{in: make(chan []byte, 8)}
+	ns := newTGSplit(newTun)
+	port.sp.Store(ns)
+	ns.tg.Store(port)
+	ns.keepTG.Store(true)
+	ns.route.Store(true)
+	if _, err := port.Write([]byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	newTun.mu.Lock()
+	n := len(newTun.writes)
+	newTun.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("запись TG-порта должна идти в новый TUN, записей %d", n)
+	}
+	// пакет Telegram из нового TUN попадает в старый TG-порт
+	pkt := make([]byte, 40)
+	pkt[0] = 0x45
+	pkt[9] = 6
+	copy(pkt[16:20], []byte{149, 154, 167, 51})
+	newTun.in <- pkt
+	select {
+	case got := <-port.in:
+		if len(got) != 40 {
+			t.Fatalf("пакет искажён: %d", len(got))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("пакет Telegram не дошёл до тёплого TG-порта")
+	}
+	// без keepTG порт закрывается вместе с развилкой, как раньше
+	ns.keepTG.Store(false)
+	ns.shutdown()
+	select {
+	case <-port.done:
+	case <-time.After(time.Second):
+		t.Fatal("без keepTG TG-порт должен закрываться")
+	}
+}

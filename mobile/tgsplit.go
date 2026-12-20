@@ -43,7 +43,7 @@ func isTGAddr(b []byte) bool {
 
 // splitPort — «TUN» для одного движка: читает свою очередь пакетов, пишет в настоящий TUN.
 type splitPort struct {
-	s          *tgSplit
+	sp         atomic.Pointer[tgSplit] // патч 109: развилку можно сменить (тёплый TG-порт переживает перезапуск основного туннеля)
 	in         chan []byte
 	done       chan struct{}
 	once       sync.Once
@@ -59,39 +59,45 @@ func (p *splitPort) Read(b []byte) (int, error) {
 	}
 }
 
-func (p *splitPort) Write(b []byte) (int, error) { return p.s.writeReal(b) }
+func (p *splitPort) Write(b []byte) (int, error) { return p.sp.Load().writeReal(b) }
 
 func (p *splitPort) closeSoft() { p.once.Do(func() { close(p.done) }) }
 
 func (p *splitPort) Close() error {
 	p.closeSoft()
 	if p.closesReal {
-		p.s.shutdown()
+		p.sp.Load().shutdown()
 	}
 	return nil
 }
 
 type tgSplit struct {
-	real  io.ReadWriteCloser
-	wmu   sync.Mutex
-	main  *splitPort
-	tg    atomic.Pointer[splitPort] // порт TG-движка; nil — TG-туннеля нет
-	route atomic.Bool               // true: пакеты Telegram уходят в TG-порт
-	once  sync.Once
+	real io.ReadWriteCloser
+	wmu  sync.Mutex
+	main *splitPort
+	tg   atomic.Pointer[splitPort] // порт TG-движка; nil — TG-туннеля нет
+	// Патч 109: true — TG-порт не закрывается вместе с развилкой (останов основного туннеля). Так принятый TG-туннель
+	// переживает выключение и включение ползунка: менеджер сам закрывает его, когда тот больше не нужен.
+	keepTG atomic.Bool
+	route  atomic.Bool // true: пакеты Telegram уходят в TG-порт
+	once   sync.Once
 
 	toTG, toMain, dropped atomic.Uint64 // atomic.Uint64 сам выравнивается (важно для 32-битных ARM)
 }
 
 func newTGSplit(real io.ReadWriteCloser) *tgSplit {
 	s := &tgSplit{real: real}
-	s.main = &splitPort{s: s, in: make(chan []byte, 512), done: make(chan struct{}), closesReal: true}
+	s.main = &splitPort{in: make(chan []byte, 512), done: make(chan struct{}), closesReal: true}
+	s.main.sp.Store(s)
 	go s.readLoop()
 	return s
 }
 
 // newTGPort создаёт порт для очередного TG-движка (у каждого движка свой: закрытый порт использовать повторно нельзя).
 func (s *tgSplit) newTGPort() *splitPort {
-	return &splitPort{s: s, in: make(chan []byte, 512), done: make(chan struct{})}
+	p := &splitPort{in: make(chan []byte, 512), done: make(chan struct{})}
+	p.sp.Store(s)
+	return p
 }
 
 func (s *tgSplit) writeReal(b []byte) (int, error) {
@@ -104,7 +110,7 @@ func (s *tgSplit) shutdown() {
 	s.once.Do(func() {
 		s.real.Close()
 		s.main.closeSoft()
-		if p := s.tg.Load(); p != nil {
+		if p := s.tg.Load(); p != nil && !s.keepTG.Load() {
 			p.closeSoft()
 		}
 	})

@@ -34,6 +34,9 @@ func (e *Engine) stallWatch(ctx context.Context, dev *attemptDev, actx context.C
 			bad = 0
 		}
 		now := time.Now().Unix()
+		if atomic.LoadInt32(&dev.active) == 1 {
+			gameWatch() // патч 109: сбои игр Supercell — в инциденты
+		}
 		// Патч 93: SYN-ACK приходят, а данных у приложений нет ни на одном адресе — два окна подряд (16 с)
 		if atomic.LoadInt32(&dev.active) == 1 {
 			if stuck, live := appBlackhole(); stuck >= 4 && live == 0 {
