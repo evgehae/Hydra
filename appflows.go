@@ -468,8 +468,6 @@ func famOfName(name string) string {
 	return ""
 }
 
-func aggHas(agg map[string]*famAgg, name string) bool { return agg[name] != nil }
-
 type famAgg struct {
 	addrs, syn, synack, rst, empty int
 	rx, tx                         uint64
@@ -505,9 +503,9 @@ func famReport(all []flowRow) string {
 	var b strings.Builder
 	b.WriteString("по семействам имён (куда приложения реально дошли через туннель):\n")
 	must := []string{"YouTube: видео (googlevideo)", "YouTube: картинки (ytimg, ggpht)", "Gemini и ассистент Google", "Telegram"}
-	if aggHas(agg, famSupercellWeb) || aggHas(agg, famSupercellGame) { // показываем «нет соединений» только когда игры вообще запускали
-		must = append(must, famSupercellGame, famSupercellWeb)
-	}
+	// Патч 107: строки про игры Supercell есть в отчёте всегда. 20.12 на МегаФоне их не было вовсе, и нельзя было отличить
+	// «игру не запускали» от «игра не открыла ни одного соединения».
+	must = append(must, famSupercellGame, famSupercellWeb)
 	names := make([]string, 0, len(agg)+len(must))
 	for n := range agg {
 		names = append(names, n)

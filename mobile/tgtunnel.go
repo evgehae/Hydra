@@ -36,7 +36,9 @@ const (
 	tgMaxAcc    = 4                // сколько аккаунтов TG-туннеля держим
 	tgMaxSkips  = 5                // сколько входов одного аккаунта пробуем
 	tgUpWait    = 20 * time.Second // сколько ждём подключения одного входа (патч 102: было 45 с — поиск занимал минуты)
-	tgRegGap    = 2 * time.Minute  // не чаще одной регистрации за это время
+	tgRegGap    = 15 * time.Minute // не чаще одной регистрации за это время (патч 107: было 2 мин — на МТС 20.12 шесть регистраций за 17 мин)
+	tgBadMax    = 3                // патч 107: сколько проверок Telegram подряд должно не пройти, чтобы бросить рабочий вход (было 2: один сбой пробы и вход терялся)
+	tgAccMinAge = 30 * time.Minute // патч 107: аккаунт моложе этого не удаляем за «не даёт Telegram» — это вина выхода, а не аккаунта
 	tgConnTries = 3                // патч 106: сколько окон tgUpWait подряд ждём подключения, прежде чем сменить аккаунт
 	tgGoodKeep  = 12               // патч 106: сколько сетей помним с «хорошим входом»
 )
@@ -204,6 +206,9 @@ func (m *tgMgr) loop() {
 			back = 10 * time.Second
 		} else if back < 90*time.Second { // патч 106: было до 5 минут — после неудачного прохода Telegram ждал повтора по 320 с
 			back *= 2
+			if back > 90*time.Second { // патч 107: 80 с удваивалось до 160 с — потолок не работал
+				back = 90 * time.Second
+			}
 		}
 		m.setStatus(fmt.Sprintf("ищу, повтор через %d с", int(back.Seconds())))
 		select {
@@ -551,8 +556,8 @@ func (m *tgMgr) monitor(e *hydra.Engine, id string) {
 			continue
 		}
 		bad++
-		tgLog("🛰 TG-туннель %s: проверка Telegram не прошла (%d из 2)", id, bad)
-		if bad >= 2 {
+		tgLog("🛰 TG-туннель %s: проверка Telegram не прошла (%d из %d)", id, bad, tgBadMax)
+		if bad >= tgBadMax {
 			m.noteFail(id, 1)
 			return
 		}
@@ -575,6 +580,11 @@ func (m *tgMgr) noteFail(id string, n int) {
 			// и без аккаунта у TG-туннеля не осталось бы ничего. Второй аккаунт регистрируется в cycle().
 			st.Fails[id] = 2
 			tgLog("🛰 TG-туннель: аккаунт %s не даёт Telegram, но он единственный — оставляю, пока не зарегистрирован второй", id)
+		} else if fi, err := os.Stat(tgAccPath(m.dir, id)); err == nil && time.Since(fi.ModTime()) < tgAccMinAge {
+			// Патч 107: Telegram не проходит из-за выхода (дата-центр, IP), а не из-за аккаунта. Новый аккаунт даёт тот же результат,
+			// зато частые регистрации упираются в лимит Cloudflare (МТС 20.12: аккаунты удалялись каждые 6–7 минут).
+			st.Fails[id] = 1
+			tgLog("🛰 TG-туннель: аккаунт %s не даёт Telegram, но он свежий (меньше %d мин) — оставляю", id, int(tgAccMinAge.Minutes()))
 		} else {
 			os.Remove(tgAccPath(m.dir, id))
 			delete(st.Fails, id)

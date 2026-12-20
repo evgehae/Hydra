@@ -653,6 +653,9 @@ object AiDns {
         statics = st; sections = sc
     }
 
+    /** Адреса из hosts-пакетов, мёртвые на обоих портах (проверка игр 20.12: 9339 ✘ · 443 ✘ с трёх телефонов, МТС, МегаФон, Билайн). */
+    private val DEAD_PACK_IPS = setOf("2.27.118.34")
+
     /** Встроенный hosts-пакет: Supercell + Gemini (рабочие IP GeoHide/сторонние) + 4PDA.
      *  Gemini: robinfrontend-pa → 194.110.174.114 (проверено через туннель 13.12); старые 45.155.204.190 / 37.230.192.51 мертвы и убраны; не трогаем youtube/accounts. */
     private const val BUILTIN_PACK = """# Supercell
@@ -1149,6 +1152,10 @@ object AiDns {
                 val hmap = LinkedHashMap<String, List<String>>()
                 for (d in serviceDomains(svc)) {
                     val ips = regs.firstNotNullOfOrNull { r -> statics[r]?.get(d)?.filter { !isAws(it) }?.takeIf { it.isNotEmpty() } } ?: continue
+                    // Патч 107: адрес из пакета, который не отвечает ни на 9339, ни на 443, не подставляем: имя пусть резолвится
+                    // обычно (через DNS туннеля), как id.supercell.com, который у всех работает. Иначе вход в Supercell ID, магазин и
+                    // скачивание ресурсов игры (game-assets) уходят в пустоту — игра, которой нужно обновиться или войти заново, зависает.
+                    if (svc.id == "supercell" && ips.all { it in DEAD_PACK_IPS }) continue
                     hmap[d] = ips.take(4)
                 }
                 val hmain = hmap[svc.probeDomain] ?: hmap.values.firstOrNull()
