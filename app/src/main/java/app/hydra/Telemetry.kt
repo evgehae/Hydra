@@ -15,13 +15,14 @@ import java.util.UUID
  */
 object Telemetry {
     /** Адрес сборщика (Cloudflare Worker из папки collector/). После развёртывания впиши сюда свой адрес. */
-    // Патч 54: заглушка example.workers.dev принадлежит чужому аккаунту — адрес по умолчанию убран, пока не задан свой сервер
-    private const val DEFAULT_URL = ""
+    // Патч 54: заглушка example.workers.dev принадлежит чужому аккаунту — адрес по умолчанию был убран.
+    // Патч 112: адрес собственного сборщика (Worker `hydra-collect` в аккаунте evgehae-cff, как у `hydra-ws`); развёртывание — tools/collector/README.md
+    private const val DEFAULT_URL = "https://hydra-collect.evgehae-cff.workers.dev/v1/submit"
 
     @Volatile private var lastCheck = 0L
 
     fun url(ctx: Context): String = Ext.str(ctx, "collect_url").ifBlank { DEFAULT_URL }
-    fun enabled(ctx: Context) = Ext.bool(ctx, "share_auto", false)
+    fun enabled(ctx: Context) = Ext.bool(ctx, "share_auto", true) // патч 112: включено по умолчанию (отключается в «Дополнительно»)
     fun setEnabled(ctx: Context, v: Boolean) { Ext.setBool(ctx, "share_auto", v); Ext.setBool(ctx, "share_asked", true) }
     fun needAsk(ctx: Context) = !Ext.bool(ctx, "share_asked", false)
     fun markAsked(ctx: Context) = Ext.setBool(ctx, "share_asked", true)

@@ -1,0 +1,32 @@
+name: experience
+# Патч 112: раз в сутки забирает обезличенный опыт устройств у сборщика (Cloudflare Worker) и вливает его в priors.json.
+# Нужны: секрет EXPORT_TOKEN и переменная HYDRA_COLLECT_URL (Settings → Secrets and variables → Actions). Без них ничего не делает.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+concurrency:
+  group: experience
+permissions:
+  contents: write
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Влить опыт устройств в priors.json
+        env:
+          HYDRA_COLLECT_URL: ${{ vars.HYDRA_COLLECT_URL }}
+          EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+        run: python3 tools/collector/aggregate.py priors.json --fetch --also app/src/main/assets/priors.json
+
+      - name: Сохранить, если база изменилась
+        run: |
+          if git diff --quiet; then echo "база не изменилась"; exit 0; fi
+          git config user.name "hydra-experience[bot]"
+          git config user.email "hydra-experience@users.noreply.github.com"
+          git add priors.json app/src/main/assets/priors.json
+          # [skip ci]: сам по себе этот коммит новый APK не запускает; APK подтягивает свежий опыт при каждой сборке (build.yml)
+          git commit -m "опыт устройств: обновление priors.json [skip ci]"
+          git push

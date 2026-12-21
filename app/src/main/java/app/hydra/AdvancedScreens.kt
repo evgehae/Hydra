@@ -160,6 +160,7 @@ fun AdvancedScreen(
     var ipv6 by remember { mutableStateOf(prefs.ipv6) }
     var tgGate by remember { mutableStateOf(prefs.tgGate) }
     var tgTunnel by remember { mutableStateOf(prefs.tgTunnel) }
+    var shareExp by remember { mutableStateOf(Telemetry.enabled(ctx)) }
     var useRoot by remember { mutableStateOf(prefs.useRoot) }
     var stabilityMode by remember { mutableStateOf(prefs.stabilityMode) }
     var autoHeal by remember { mutableStateOf(prefs.autoHeal) }
@@ -305,6 +306,15 @@ fun AdvancedScreen(
             tgTunnel = it
             prefs.tgTunnel = it
             vpn.restartIfActive()
+        }
+        SettingSwitchRow(
+            "Делиться опытом (обезличенно)",
+            "Раз в сутки Гидра отправляет в общую базу, какие входы и дата-центры работали у твоего оператора: коды операторов, ID стратегий, версии приложения и Android, случайный номер установки. Телефон, адреса, список приложений и Wi-Fi не передаются. Из общей базы приходят подсказки для всех установок и новых сборок.",
+            shareExp
+        ) {
+            shareExp = it
+            Telemetry.setEnabled(ctx, it)
+            if (it) Telemetry.sendNow(ctx) { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
         }
         SettingRow(stringResource(R.string.conn_proto), subtitle = stringResource(R.string.proto_hint),
             value = protoOpts.firstOrNull { it.first == proto }?.second, onClick = { dlg = "proto" })

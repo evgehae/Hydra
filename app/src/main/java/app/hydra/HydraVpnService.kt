@@ -261,6 +261,7 @@ class HydraVpnService : VpnService() {
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
                 try { watchSlotConnect(prefsNow, raw) } catch (_: Throwable) { }
                 try { watchTgTunnel(prefsNow) } catch (_: Throwable) { }
+                try { Telemetry.maybeSend(applicationContext) } catch (_: Throwable) { } // патч 112: опыт на сборщик раз в сутки
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L
                     ytFailStreak = 0 // патч 44: после перезапуска «первый провал» не складывается со старым

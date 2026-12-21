@@ -55,6 +55,13 @@ jobs:
           retry go get golang.org/x/mobile/bind
           gomobile bind -tags usque -target=android/arm,android/arm64 -androidapi 26 -o "$OUT" ./mobile
 
+      - name: Влить свежий опыт устройств в APK (не критично)
+        continue-on-error: true
+        env:
+          HYDRA_COLLECT_URL: ${{ vars.HYDRA_COLLECT_URL }}
+          EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+        run: python3 tools/collector/aggregate.py priors.json --fetch --also app/src/main/assets/priors.json
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'

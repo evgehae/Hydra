@@ -16,6 +16,7 @@ export default {
       const day = new Date().toISOString().slice(0, 10);
       const key = `s:${day}:${body.id}`;
       if (await env.HYDRA_KV.get(key)) return new Response('ok (already today)');
+      if (body.priors !== undefined && (typeof body.priors !== 'object' || body.priors === null || Array.isArray(body.priors))) return new Response('bad priors', { status: 400 });
       const clean = {};
       for (const k of ALLOWED) if (k in body) clean[k] = body[k];
       await env.HYDRA_KV.put(key, JSON.stringify(clean), { expirationTtl: 60 * 60 * 24 * 120 });
@@ -23,15 +24,27 @@ export default {
     }
 
     if (req.method === 'GET' && url.pathname === '/v1/export') {
-      if (req.headers.get('authorization') !== 'Bearer ' + env.EXPORT_TOKEN) return new Response('forbidden', { status: 403 });
-      const prefix = 's:' + (url.searchParams.get('day') || '');
+      if (!env.EXPORT_TOKEN || req.headers.get('authorization') !== 'Bearer ' + env.EXPORT_TOKEN) return new Response('forbidden', { status: 403 });
+      // ?day=2026-12-21 — один день (или префикс), ?days=14 — последние 14 дней (патч 112: для автоматической склейки в CI)
+      const prefixes = [];
+      const days = Math.min(Math.max(parseInt(url.searchParams.get('days') || '0', 10) || 0, 0), 31);
+      if (days > 0) {
+        for (let i = 0; i < days; i++) prefixes.push('s:' + new Date(Date.now() - i * 86400000).toISOString().slice(0, 10));
+      } else {
+        prefixes.push('s:' + (url.searchParams.get('day') || ''));
+      }
       const out = [];
-      let cursor;
-      do {
-        const l = await env.HYDRA_KV.list({ prefix, cursor });
-        for (const k of l.keys) out.push(JSON.parse(await env.HYDRA_KV.get(k.name)));
-        cursor = l.list_complete ? undefined : l.cursor;
-      } while (cursor);
+      for (const prefix of prefixes) {
+        let cursor;
+        do {
+          const l = await env.HYDRA_KV.list({ prefix, cursor });
+          for (const k of l.keys) {
+            const v = await env.HYDRA_KV.get(k.name);
+            if (v) { try { out.push(JSON.parse(v)); } catch { /* битая запись — пропускаем */ } }
+          }
+          cursor = l.list_complete ? undefined : l.cursor;
+        } while (cursor);
+      }
       return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
     }
 
