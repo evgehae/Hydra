@@ -183,6 +183,21 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     }
     // рабочие стратегии по сетям (то, что раньше уходило отдельной кнопкой «Поделиться опытом»)
     try { Priors.export().let { if (it.isNotBlank()) sb.append("\n--- опыт сети (priors) ---\n").append(it.take(30000)).append('\n') } } catch (_: Throwable) {}
+    // Патч 113: пул «Особого подключения» (слоты WARP-n) раньше в отчёте не был вовсе: по отчёту нельзя было понять, на каком слоте
+    // сидит Гидра, почему не меняет его и что с остальными.
+    try {
+        val pm = WarpPoolHolder.get(ctx)
+        sb.append("\n--- особое подключение (пул WARP-слотов) ---\n")
+        sb.append("режим: ").append(if (pm.isManual()) "ручной (пул сам ничего не меняет)" else "авто").append(", слотов: ").append(pm.pool.size).append('\n')
+        pm.sorted().forEach { e ->
+            sb.append(if (e.active) "▶ " else "  ").append(e.name).append(" [").append(WarpPoolManager.typeLabel(e.type)).append("] ")
+                .append(e.colo.ifBlank { "?" }).append(' ').append(e.rttMs).append(" мс · успехов ").append(e.successes)
+                .append(" / сбоев ").append(e.fails).append(" · TG ").append(if (e.okTg) "✔" else "✘")
+                .append(" YT ").append(if (e.okYt) "✔" else "✘")
+                .append(if (e.locked) " · замок" else "").append(if (e.note.isNotBlank()) " · " + e.note else "").append('\n')
+        }
+        sb.append("слот меняется только когда: YouTube провален два раза подряд; слот не подключается ~40 с; либо (при выключенном TG-туннеле) YouTube жив, а Telegram молчит. Telegram при включённом TG-туннеле слот не меняет: за него отвечает TG-туннель\n")
+    } catch (_: Throwable) {}
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
     sb.append(try { appTrafficReport() } catch (t: Throwable) { "" })

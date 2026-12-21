@@ -264,8 +264,18 @@ func tgResume(split *tgSplit, main *hydra.Engine, gateWas bool, mem *hydra.Memor
 	// страховка: если сессия за время паузы умерла, не держим Telegram на мёртвом входе — ищем заново
 	go func() {
 		defer func() { _ = recover() }()
-		if m.verify(e) {
-			return
+		// Патч 113: одна неудачная проверка сразу после включения (сессия ещё прогревается, основной туннель тоже только что
+		// поднялся) выбрасывала рабочий вход, и поиск шёл заново несколько минут (МТС 21.12, 09:50). Теперь три попытки.
+		for try := 0; try < 3; try++ {
+			if m.ctx.Err() != nil {
+				return
+			}
+			if m.verify(e) {
+				return
+			}
+			if try < 2 {
+				time.Sleep(4 * time.Second)
+			}
 		}
 		if m.ctx.Err() != nil {
 			return
@@ -737,11 +747,36 @@ func (m *tgMgr) monitor(e *hydra.Engine, id string) {
 	bad := 0
 	lastCheck := time.Now()
 	lastStrat := e.Status().Strategy
+	// Патч 113: быстрый детектор «Telegram шлёт, ответов нет». Статус при этом остаётся зелёным до следующей плановой проверки,
+	// а приложение висит: на МТС 21.12 «всё зелёное, но ничего не работает, пока не передёрнуть ползунок».
+	sp0 := m.sp()
+	baseTx, baseRx := sp0.toTG.Load(), sp0.fromTG.Load()
+	lastRx, lastRxAt := baseRx, time.Now()
+	txAtRx := baseTx
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-time.After(5 * time.Second):
+		}
+		if sp := m.sp(); sp != nil {
+			tx, rx := sp.toTG.Load(), sp.fromTG.Load()
+			switch {
+			case tx < txAtRx || rx < lastRx: // развилка сменилась (возобновление после ползунка) — счётчики начались заново
+				lastRx, lastRxAt, txAtRx = rx, time.Now(), tx
+			case rx != lastRx:
+				lastRx, lastRxAt, txAtRx = rx, time.Now(), tx
+			case tx-txAtRx >= 8 && time.Since(lastRxAt) > 12*time.Second:
+				tgLog("🛰 TG-туннель %s: пакеты Telegram уходят (%d), ответов нет %d с — проверяю путь", id, tx-txAtRx, int(time.Since(lastRxAt).Seconds()))
+				if m.verify(e) {
+					lastRx, lastRxAt, txAtRx = sp.fromTG.Load(), time.Now(), sp.toTG.Load()
+					bad = 0
+				} else {
+					tgLog("🛰 TG-туннель %s: путь мёртв (пакеты уходят, ответов нет, проверка не прошла) — бросаю вход, Telegram возвращается в основной туннель", id)
+					m.dropGood(lastStrat)
+					return
+				}
+			}
 		}
 		s := e.Status()
 		if s.State != "up" {

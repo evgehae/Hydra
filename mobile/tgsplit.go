@@ -59,7 +59,13 @@ func (p *splitPort) Read(b []byte) (int, error) {
 	}
 }
 
-func (p *splitPort) Write(b []byte) (int, error) { return p.sp.Load().writeReal(b) }
+func (p *splitPort) Write(b []byte) (int, error) {
+	s := p.sp.Load()
+	if !p.closesReal { // порт TG-движка
+		s.fromTG.Add(1)
+	}
+	return s.writeReal(b)
+}
 
 func (p *splitPort) closeSoft() { p.once.Do(func() { close(p.done) }) }
 
@@ -79,6 +85,9 @@ type tgSplit struct {
 	// Патч 109: true — TG-порт не закрывается вместе с развилкой (останов основного туннеля). Так принятый TG-туннель
 	// переживает выключение и включение ползунка: менеджер сам закрывает его, когда тот больше не нужен.
 	keepTG atomic.Bool
+	// Патч 113: сколько пакетов вернулось из TG-движка в настоящий TUN (парный счётчик к toTG). Если Telegram шлёт, а ответов нет,
+	// путь мёртв, хотя статус «зелёный»: монитор раньше узнавал об этом только по редкой проверке (до нескольких минут).
+	fromTG atomic.Uint64
 	route  atomic.Bool // true: пакеты Telegram уходят в TG-порт
 	once   sync.Once
 

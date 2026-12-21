@@ -1223,7 +1223,17 @@ object AiDns {
         JSONObject(sp(ctx).getString("ov_info", "{}") ?: "{}").optString(svcId)
     } catch (_: Exception) { "" }
 
-    fun overrideText(ctx: Context): String = sanitize(sp(ctx).getString("ov_text", "") ?: "")
+    fun overrideText(ctx: Context): String = dropDeadPack(sanitize(sp(ctx).getString("ov_text", "") ?: ""))
+
+    /**
+     * Патч 113: сохранённая карта, собранная до патча 107, ещё содержит адрес из пакета, который не отвечает ни на 9339, ни на 443
+     * (accounts.supercell.com и game-assets.* → 2.27.118.34): отчёт МТС 21.12 всё ещё показывал их. Карта пересобирается только при
+     * смене версии данных, поэтому мёртвые записи убираются при чтении: имя тогда резолвится обычным путём через туннель.
+     */
+    private fun dropDeadPack(t: String): String = t.lines().filter { l ->
+        val ips = l.substringAfter('=', "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        ips.isEmpty() || !ips.all { it in DEAD_PACK_IPS }
+    }.joinToString("\n")
     fun proxyRoutes(ctx: Context): List<String> =
         ((sp(ctx).getString("ov_routes", "") ?: "") + "," + (sp(ctx).getString("ov_custom_routes", "") ?: ""))
             .split(',').map { it.trim() }.filter { it.isNotEmpty() && !isSharedRange(it) }

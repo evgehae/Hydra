@@ -149,3 +149,20 @@ func TestTGPortSurvivesSplitShutdownAndRebind(t *testing.T) {
 		t.Fatal("без keepTG TG-порт должен закрываться")
 	}
 }
+
+// Патч 113: ответы TG-движка считаются отдельно от ответов основного (для детектора «Telegram шлёт, ответов нет»).
+func TestFromTGCounter(t *testing.T) {
+	tun := &fakeTun{in: make(chan []byte, 8)}
+	s := newTGSplit(tun)
+	port := s.newTGPort()
+	s.tg.Store(port)
+	if _, err := port.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.main.Write([]byte{2}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.fromTG.Load(); got != 1 {
+		t.Fatalf("fromTG должен считать только записи TG-порта: %d", got)
+	}
+}
