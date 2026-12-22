@@ -766,7 +766,7 @@ func (m *tgMgr) monitor(e *hydra.Engine, id string) {
 				lastRx, lastRxAt, txAtRx = rx, time.Now(), tx
 			case rx != lastRx:
 				lastRx, lastRxAt, txAtRx = rx, time.Now(), tx
-			case tx-txAtRx >= 8 && time.Since(lastRxAt) > 12*time.Second:
+			case tx-txAtRx >= 12 && time.Since(lastRxAt) > 15*time.Second: // патч 114: было 8 пакетов и 12 с — на МТС 22.12 дважды зря проверял живой вход
 				tgLog("🛰 TG-туннель %s: пакеты Telegram уходят (%d), ответов нет %d с — проверяю путь", id, tx-txAtRx, int(time.Since(lastRxAt).Seconds()))
 				if m.verify(e) {
 					lastRx, lastRxAt, txAtRx = sp.fromTG.Load(), time.Now(), sp.toTG.Load()

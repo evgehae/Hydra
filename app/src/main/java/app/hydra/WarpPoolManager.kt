@@ -334,7 +334,13 @@ class WarpPoolManager(
         // Патч 91: YouTube жив, а Telegram (DC2/DC4) молчит на этом выходе — раньше слот при этом никогда не менялся
         // (замена требовала !okYt), и за 3 часа 15.12 Гидра сидела на HEL с мёртвым Telegram. Слот не удаляем, просто
         // уходим на другой, у которого Telegram не помечен мёртвым; не чаще раза в 4 мин.
-        if (probeTargetId == null && confirmedFail && okYt && !okTg && !prefs.tgTunnel && !isManual() && now - lastTgSwitchAt > 4 * 60_000L) {
+        // Патч 114: «TG-туннель включён» не значит «TG-туннель работает». Отчёт МТС 21.12: туннель час искал вход (FRA/AMS/HKG не
+        // подключались), Telegram не работал, а в пуле был слот с «TG ✔» (WARP-20) — но смена слота требовала выключенного
+        // TG-туннеля и не происходила. Теперь туннель, который дольше 3 минут не поднят, считается выключенным.
+        val tgUp = try { mobile.Mobile.tgTunnelState().startsWith("up") } catch (_: Throwable) { true }
+        if (tgUp) tgDownSince = 0L else if (tgDownSince == 0L) tgDownSince = now
+        val tgTunnelDeadLong = prefs.tgTunnel && !tgUp && tgDownSince != 0L && now - tgDownSince > 3 * 60_000L
+        if (probeTargetId == null && confirmedFail && okYt && !okTg && (!prefs.tgTunnel || tgTunnelDeadLong) && !isManual() && now - lastTgSwitchAt > 4 * 60_000L) {
             val alt = entries.filter { it.id != targetId && it.okTg }.maxByOrNull { it.score() }
             if (alt != null) {
                 lastTgSwitchAt = now
@@ -346,6 +352,7 @@ class WarpPoolManager(
     }
 
     @Volatile private var lastTgSwitchAt = 0L
+    @Volatile private var tgDownSince = 0L // патч 114: с какого момента включённый TG-туннель не поднят (0 — поднят)
 
     /**
      * Слот провалился: убрать его (и аккаунт в ядре), выбрать следующий, дозаполнить пул фоном.
