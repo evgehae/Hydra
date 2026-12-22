@@ -81,8 +81,9 @@ type tgMgr struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	verifyFailed bool // патч 106: в этом проходе хотя бы один живой вход не пропустил Telegram
-	connectOnly  bool // патч 109: проход закончился одними «не подключился» (аккаунты тут ни при чём — другие не пробуем)
+	lastDC       string // патч 114: итог последней проверки Telegram по дата-центрам («DC2 ✔ · DC4 ✘ …»)
+	verifyFailed bool   // патч 106: в этом проходе хотя бы один живой вход не пропустил Telegram
+	connectOnly  bool   // патч 109: проход закончился одними «не подключился» (аккаунты тут ни при чём — другие не пробуем)
 
 	port      *splitPort // порт принятого входа (для возобновления)
 	parked    bool       // VPN выключен, вход держится тёплым
@@ -645,7 +646,7 @@ func (m *tgMgr) tryAccount(id string) bool {
 			cleanup()
 			return false
 		}
-		tgLog("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход", id, s.Strategy, s.Colo)
+		tgLog("🛰 TG-туннель %s: Telegram через %s (%s) не отвечает — меняю вход [%s]", id, s.Strategy, s.Colo, m.dcNow())
 		if gs != "" && s.Strategy == gs { // патч 109: запомненный вход подвёл — больше не закрепляем его первым (МТС: 188.114.96.3 то работает, то нет)
 			m.dropGood(gs)
 			gs = ""
@@ -692,6 +693,9 @@ func (m *tgMgr) verify(e *hydra.Engine) bool {
 			continue
 		}
 		_, tg := parseChecks(res)
+		m.mu.Lock()
+		m.lastDC = tgDCSummary(res)
+		m.mu.Unlock()
 		// Патч 109: частичный успех (часть дата-центров Telegram ответила, DC2/DC4 нет) — вероятно, проба ушла в момент
 		// «прогрева» сессии. Одна повторная проверка через пару секунд, прежде чем отвергать вход.
 		if !tg && !partialTried && strings.Contains(res, "✔ Telegram") {
@@ -738,7 +742,7 @@ func (m *tgMgr) accept(id string, port *splitPort, s hydra.Status) {
 	m.acc, m.strat, m.colo, m.rttMs, m.since = id, s.Strategy, s.Colo, s.RTT.Milliseconds(), time.Now()
 	m.status = fmt.Sprintf("работает: %s, %s, %d мс", s.Colo, s.Strategy, s.RTT.Milliseconds())
 	m.mu.Unlock()
-	tgLog("🛰 TG-туннель ✔ принят: %s, %s, дата-центр %s, пинг %d мс — пакеты Telegram идут через него", id, s.Strategy, s.Colo, s.RTT.Milliseconds())
+	tgLog("🛰 TG-туннель ✔ принят: %s, %s, дата-центр %s, пинг %d мс — пакеты Telegram идут через него [%s]", id, s.Strategy, s.Colo, s.RTT.Milliseconds(), m.dcNow())
 }
 
 // monitor следит за принятым туннелем. Возвращается, когда его нужно заменить или всё остановлено.
@@ -833,6 +837,16 @@ func (m *tgMgr) dropGood(strat string) {
 	if changed {
 		tgSaveStateLocked(m.dir, st)
 	}
+}
+
+// dcNow — итог последней проверки Telegram по дата-центрам для журнала.
+func (m *tgMgr) dcNow() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastDC == "" {
+		return "нет данных"
+	}
+	return m.lastDC
 }
 
 // noteFail записывает провал аккаунта. Патч 109: аккаунт удаляется только при битом файле (n >= 99). Раньше его удаляли за

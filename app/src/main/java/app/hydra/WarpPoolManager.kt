@@ -528,6 +528,12 @@ class WarpPoolManager(
         prefs.isLeanback() || am.isLowRamDevice || mi.totalMem < 2_500L * 1024 * 1024
     } catch (_: Throwable) { false }
 
+    /** Патч 114: итог проверки Telegram по дата-центрам из ответа пробного движка (в отчёте видно, какой DC молчит). */
+    private fun dcNote(msg: String, colo: String): String {
+        val dc = msg.takeIf { it.isNotBlank() && it != "ok" } ?: return ""
+        return " · " + dc + (if (colo.isNotBlank()) " ($colo)" else "")
+    }
+
     /** Разбор ответа ядра: "R|yt|tg|rtt|colo|strategy|msg" (R: 1 — подключился, 0 — нет, ? — не считать). */
     @Synchronized
     private fun applyProbeResult(id: String, raw: String) {
@@ -554,8 +560,8 @@ class WarpPoolManager(
                 lastCheck = now,
                 redStreak = if (yt) 0 else e.redStreak + 1,
                 note = when {
-                    yt -> "опрос: YouTube ✔"
-                    up -> "опрос: YouTube ✘ (TG ${if (tg) "✔" else "✘"})"
+                    yt -> "опрос: YouTube ✔" + dcNote(msg, colo)
+                    up -> "опрос: YouTube ✘ (TG ${if (tg) "✔" else "✘"})" + dcNote(msg, colo)
                     else -> "опрос: не поднялся — $msg"
                 },
             )

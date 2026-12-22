@@ -65,6 +65,40 @@ func parseChecks(res string) (yt, tg bool) {
 	return !ytBad, tg
 }
 
+// tgDCSummary — построчный итог проверки Telegram по дата-центрам: «DC1/3 ✔ · DC2 ✘ · DC4 ✔ · API ✔ …» (патч 114).
+// Раньше в отчёте было только «TG ✔/✘», и нельзя было понять, какой именно дата-центр Telegram молчит на этом входе.
+func tgDCSummary(res string) string {
+	var out []string
+	for _, l := range strings.Split(res, "\n") {
+		l = strings.TrimSpace(l)
+		mark := ""
+		switch {
+		case strings.HasPrefix(l, "✔"):
+			mark = "✔"
+		case strings.HasPrefix(l, "✘"):
+			mark = "✘"
+		default:
+			continue
+		}
+		i := strings.Index(l, "Telegram")
+		if i < 0 {
+			continue
+		}
+		lab := strings.TrimSpace(l[i+len("Telegram"):])
+		if j := strings.IndexAny(lab, "(—"); j >= 0 {
+			lab = strings.TrimSpace(lab[:j])
+		}
+		if r := []rune(lab); len(r) > 12 {
+			lab = string(r[:12])
+		}
+		if lab == "" {
+			lab = "?"
+		}
+		out = append(out, lab+" "+mark)
+	}
+	return strings.ReplaceAll(strings.Join(out, " · "), "|", "/")
+}
+
 // ProbeSlot опрашивает слот отдельным движком. Ответ: "<R>|<yt>|<tg>|<rtt мс>|<дата-центр>|<стратегия>|<сообщение>",
 // где R: 1 — слот подключился (дальше смотреть yt/tg), 0 — не подключился, ? — проверка прервана, результат не считать.
 func ProbeSlot(dir, id, spec string, timeoutSec int) string {
@@ -224,5 +258,9 @@ func ProbeSlot(dir, id, spec string, timeoutSec int) string {
 		}
 		yt, tg = parseChecks(res)
 	}
-	return fmt.Sprintf("1|%d|%d|%d|%s|%s|ok", b2i(yt), b2i(tg), st.RTT.Milliseconds(), st.Colo, st.Strategy)
+	dc := tgDCSummary(res)
+	if dc == "" {
+		dc = "ok"
+	}
+	return fmt.Sprintf("1|%d|%d|%d|%s|%s|%s", b2i(yt), b2i(tg), st.RTT.Milliseconds(), st.Colo, st.Strategy, dc)
 }
