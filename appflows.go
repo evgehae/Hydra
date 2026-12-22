@@ -31,6 +31,10 @@ type flowStat struct {
 	synAt            time.Time
 	rttSum           time.Duration
 	rttN, slow       int
+	// Патч 117: байты данных TCP (без заголовков) и отметки начала текущего окна детектора.
+	dataOut, dataIn uint64
+	mOut, mIn, mRx  uint64
+	mSyn            int
 }
 
 var (
@@ -103,6 +107,7 @@ func flowOut(p []byte, ihl int) {
 	f.last = now
 	f.txB += uint64(len(p))
 	if proto == 6 {
+		f.dataOut += tcpPayload(p, ihl)
 		if len(p) >= ihl+14 && p[ihl+13]&0x12 == 0x02 {
 			f.syn++
 			f.synAt = now
@@ -136,7 +141,11 @@ func flowIn(p []byte, ihl int) {
 	}
 	f.last = now
 	f.rxB += uint64(len(p))
+	if len(p) >= 1000 {
+		bigIn.Add(1)
+	}
 	if proto == 6 {
+		f.dataIn += tcpPayload(p, ihl)
 		if len(p) >= ihl+14 {
 			fl := p[ihl+13]
 			if fl&0x12 == 0x12 {
@@ -564,28 +573,53 @@ func appFlowBrief() string {
 	return rep
 }
 
-// appBlackhole — Патч 93: «чёрная дыра» для приложений. Рукопожатия TCP проходят (SYN-ACK есть), приложение шлёт запрос,
-// а данных назад нет, при этом ни одно соединение не получает данных. Так выглядело зависание 15.12 14:38 (9 SYN → 9 SYN-ACK,
-// «интернета нет» в YouTube и 4PDA) на живом туннеле: ни застой по пакетам, ни проверки сервисов (они идут мимо
-// приложений) его не видят. Telegram не считаем: его дата-центры могут молчать при живом остальном интернете.
-// Возвращает число «зависших» адресов, число адресов с живыми данными и число разных зависших адресов.
-func appBlackhole() (stuck, live int) {
+// bigIn — сколько крупных (от 1000 байт) пакетов пришло приложениям: если мелкие идут, а крупные нет, это видно в самописце.
+var bigIn atomic.Uint64
+
+func tcpPayload(p []byte, ihl int) uint64 {
+	if len(p) < ihl+20 {
+		return 0
+	}
+	n := len(p) - ihl - int(p[ihl+12]>>4)*4
+	if n < 0 {
+		return 0
+	}
+	return uint64(n)
+}
+
+// flowWin — что происходило у приложений с прошлого вызова flowWindow.
+type flowWin struct {
+	stuck, live     int
+	syn             int
+	dataOut, dataIn uint64
+}
+
+// flowWindow — Патч 117: «чёрная дыра» считается по окну, а не за всё время. Раньше адрес, когда-то отдавший 4 КБ,
+// навсегда считался живым, и детектор патча 93 молчал как раз на YouTube и прочих уже открывавшихся адресах.
+// stuck — адрес, куда приложение сейчас стучится или шлёт данные, а в ответ данных нет; live — адрес, откуда пришло > 4 КБ.
+func flowWindow() (w flowWin) {
 	flowMu.Lock()
 	defer flowMu.Unlock()
-	now := time.Now()
 	for k, f := range flowMap {
-		if k.proto != 6 || k.port == 53 || now.Sub(f.last) > 25*time.Second || now.Sub(f.first) < 4*time.Second {
+		syn, out, in, rx := f.syn-f.mSyn, f.dataOut-f.mOut, f.dataIn-f.mIn, f.rxB-f.mRx
+		f.mSyn, f.mOut, f.mIn, f.mRx = f.syn, f.dataOut, f.dataIn, f.rxB
+		if k.port == 53 || famOf(k) == "Telegram" { // у Telegram свой путь и свой монитор
 			continue
 		}
-		if famOf(k) == "Telegram" {
+		if k.proto != 6 {
+			if rx > 4000 {
+				w.live++
+			}
 			continue
 		}
-		if f.rxB > 4000 {
-			live++
-			continue
-		}
-		if f.synack > 0 && f.rxB <= uint64(f.synack)*64 && f.txB > uint64(f.synack)*64+300 {
-			stuck++
+		w.syn += syn
+		w.dataOut += out
+		w.dataIn += in
+		switch {
+		case in > 4000:
+			w.live++
+		case in == 0 && f.synack > 0 && (out > 0 || syn >= 2): // synack > 0: адрес вообще отвечает на соединение
+			w.stuck++
 		}
 	}
 	return

@@ -119,7 +119,6 @@ var svcSoft = []struct{ name, host string }{
 // ищет другой путь. Больше трёх плохих дата-центров в одной сети не набираем: значит, дело не в них.
 // Результаты по всем сервисам запоминаются: стратегии, через которые доходит всё, получают приоритет.
 func (e *Engine) serviceGate(ctx context.Context, nk string, a *attempt, out chan<- string) {
-	go e.stallWatch(ctx, a.dev, a.ctx, out) // патч 76
 	e.serviceGateDev(ctx, nk, a.dev, a.ctx, a.s.ID, a.colo, out)
 }
 

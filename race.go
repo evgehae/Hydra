@@ -388,6 +388,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 	lastLearn := time.Time{}
 	lastBeat := time.Now()
 	gateCh := make(chan string, 1)
+	go e.stallWatch(ctx, p.dev, p.ctx, gateCh) // патч 117: не зависит от переключателей проверок
 	if e.cfg.ServiceGate || e.cfg.YouTubeGate {
 		go e.serviceGate(ctx, nk, p, gateCh)
 	}
@@ -436,6 +437,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 		e.setStatus(Status{State: "up", Strategy: p.s.ID, Colo: colo, RTT: p.rtt, Message: msg})
 		e.emit("connected", p.s.ID, colo)
 		gateCh = make(chan string, 1) // Патч 55: вердикт проверки старого основного не должен убить новый
+		go e.stallWatch(ctx, p.dev, p.ctx, gateCh) // патч 117: не зависит от переключателей проверок
 		if e.cfg.ServiceGate || e.cfg.YouTubeGate {
 			go e.serviceGate(ctx, nk, p, gateCh)
 		}
@@ -482,8 +484,11 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 			return
 		case why := <-gateCh:
 			Logf("🚫 %s", why)
-			e.noteBadColo(nk, p.colo)
-			if sb != nil && sb.colo != p.colo && failover(why) {
+			stall := strings.Contains(why, "переподключаюсь") // застой и чёрная дыра — не вина дата-центра
+			if !stall {
+				e.noteBadColo(nk, p.colo)
+			}
+			if sb != nil && (stall || sb.colo != p.colo) && failover(why) {
 				continue
 			}
 			lose(why)

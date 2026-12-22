@@ -1098,8 +1098,29 @@ private fun effectiveProtocol(): String {
      * на 443, а SYN-ACK не возвращается ни одного три окна подряд (по ~10 с) — пересоздаём TUN (как ручной выбор
      * конфига, который тебя и лечил). Не чаще раза в 90 с и не больше трёх подряд без единого ответа.
      */
+    private var bhSeen = -1L
+    private var bhLastAt = 0L
+
     private fun watchAppTraffic(prefs: Prefs) {
         val now = System.currentTimeMillis()
+        // Патч 117: ядро уже переподключалось из-за «чёрной дыры». Если она вернулась за 4 минуты,
+        // делаем то же, что человек ползунком: полный перезапуск службы.
+        val bh = try { mobile.Mobile.blackholeCount() } catch (_: Throwable) { 0L }
+        if (bhSeen < 0L) bhSeen = bh
+        if (bh > bhSeen) {
+            bhSeen = bh
+            val sp = getSharedPreferences("blackhole", 0)
+            // не чаще раза в 10 минут, чтобы одно упрямое приложение не устроило бесконечные перезапуски
+            if (now - bhLastAt < 240_000L && now - sp.getLong("restart", 0L) > 600_000L && prefs.autoHeal) {
+                bhLastAt = 0L
+                sp.edit().putLong("restart", now).apply()
+                jlog("BLACKHOLE повторно — перезапускаю службу целиком")
+                startService(Intent(this, HydraVpnService::class.java).setAction(ACTION_RESET)
+                    .putExtra("level", "full").putExtra("src", "blackhole"))
+            } else {
+                bhLastAt = now
+            }
+        }
         if (now - lastWatchAt < 10_000L) return
         lastWatchAt = now
         val v = try { mobile.Mobile.appTrafficStats().split(",").map { it.trim().toLong() } } catch (_: Throwable) { return }

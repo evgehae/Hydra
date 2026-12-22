@@ -289,6 +289,7 @@ func Diagnostics() string {
 		out += e.PoolSummary(nk)
 		out += vpnWG.Info()
 		out += tgTunnelDiag()
+		out += hydra.FlightLog(45)
 		out += vpnMem.Reasons(nk)
 	} else {
 		out += "движок не запущен\n"
@@ -309,6 +310,9 @@ func Diagnostics() string {
 }
 
 // TestFailover имитирует отказ основного туннеля, чтобы проверить переход на горячий резерв.
+// BlackholeCount — сколько раз сработал детектор «соединения открываются, данные не идут».
+func BlackholeCount() int64 { return hydra.BlackholeCount() }
+
 func TestFailover() {
 	vpnMu.Lock()
 	e := vpnEngine

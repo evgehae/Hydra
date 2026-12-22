@@ -248,6 +248,7 @@ func (e *Engine) readTunLoop() (done bool) {
 		select {
 		case e.out <- buf[:n]:
 		default:
+			outDrops.Add(1)
 		}
 	}
 }
@@ -370,6 +371,9 @@ func (d *attemptDev) WritePacket(pkt []byte) error {
 	noteAppIn(pkt)
 	atomic.AddUint64(&d.e.rx, uint64(len(pkt)))
 	_, err := d.e.tun.Write(pkt)
+	if err != nil {
+		tunErrs.Add(1)
+	}
 	return err
 }
 

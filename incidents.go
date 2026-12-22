@@ -140,6 +140,9 @@ func (e *Engine) Snapshot() string {
 		fmt.Fprintf(&b, " | выходной IP: %s", ip)
 	}
 	fmt.Fprintf(&b, " | приложения: %s", truncStr(strings.ReplaceAll(appFlowBrief(), "\n", " ⏎ "), 2200))
+	if fl := FlightLog(8); fl != "" {
+		b.WriteString("\n" + fl)
+	}
 	return b.String()
 }
 
