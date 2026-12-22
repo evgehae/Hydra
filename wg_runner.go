@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
@@ -35,6 +36,8 @@ type memTun struct {
 	wgAddr []byte
 	mu     sync.Mutex
 	orig   []byte
+	alien  atomic.Bool
+	natLog atomic.Bool
 }
 
 // fixSum — инкрементальное обновление контрольной суммы (RFC 1624) при замене двух 16-битных слов.
@@ -83,31 +86,53 @@ func rewriteIPv4(p []byte, off int, na []byte) {
 	}
 }
 
+// tunAddr4 — адрес, который реально назначен TUN-интерфейсу (патч 118).
+var tunAddr4 atomic.Value // []byte
+
+// SetTunAddr задаётся до поднятия туннеля тем же адресом, что получил VpnService.
+func SetTunAddr(s string) {
+	ip := net.ParseIP(s).To4()
+	tunAddr4.Store([]byte(ip)) // nil — адрес неизвестен, работает старое поведение
+}
+
+// appAddr — с какого адреса шлют приложения. Раньше им считался источник первого попавшегося пакета: при
+// переходе на Wi-Fi первым прилетал хвост старого соединения с 192.168.x.x, после чего настоящий трафик
+// не подменялся, а ответы уходили на чужой адрес. Проверки Гидры при этом оставались зелёными.
+func (m *memTun) appAddr(src []byte) []byte {
+	if a, _ := tunAddr4.Load().([]byte); len(a) == 4 {
+		return a
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.orig == nil && src != nil {
+		m.orig = append([]byte(nil), src...)
+	}
+	return m.orig
+}
+
 func (m *memTun) natOut(p []byte) {
 	if m.wgAddr == nil || len(p) < 20 || p[0]>>4 != 4 || bytes.Equal(p[12:16], m.wgAddr) {
 		return
 	}
-	m.mu.Lock()
-	if m.orig == nil {
-		m.orig = append([]byte(nil), p[12:16]...)
+	o := m.appAddr(p[12:16])
+	if !bytes.Equal(p[12:16], o) {
+		if !m.alien.Swap(true) {
+			Logf("   пакет с постороннего адреса %d.%d.%d.%d (хвост старой сети) — не подменяю", p[12], p[13], p[14], p[15])
+		}
+		return
+	}
+	if !m.natLog.Swap(true) {
 		Logf("   адрес в аккаунте WireGuard %d.%d.%d.%d, а трафик идёт с %d.%d.%d.%d — подменяю",
 			m.wgAddr[0], m.wgAddr[1], m.wgAddr[2], m.wgAddr[3], p[12], p[13], p[14], p[15])
 	}
-	same := bytes.Equal(p[12:16], m.orig)
-	m.mu.Unlock()
-	if same {
-		rewriteIPv4(p, 12, m.wgAddr)
-	}
+	rewriteIPv4(p, 12, m.wgAddr)
 }
 
 func (m *memTun) natIn(p []byte) {
 	if m.wgAddr == nil || len(p) < 20 || p[0]>>4 != 4 || !bytes.Equal(p[16:20], m.wgAddr) {
 		return
 	}
-	m.mu.Lock()
-	o := m.orig
-	m.mu.Unlock()
-	if o != nil {
+	if o := m.appAddr(nil); o != nil && !bytes.Equal(o, m.wgAddr) {
 		rewriteIPv4(p, 16, o)
 	}
 }

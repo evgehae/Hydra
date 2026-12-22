@@ -175,6 +175,9 @@ func StartTunnel(dir string, tunFd int) string {
 	hydra.SetSlotRelax(0)
 	hydra.ResetAppFlows() // патч 46: таблица потоков — на текущую сессию
 	acc := primaryAccount(dir)
+	if acc != nil {
+		hydra.SetTunAddr(stripMask(acc.AddrV4)) // патч 118: этот же адрес VpnService даёт TUN
+	}
 	if sacc != nil {
 		acc = sacc
 	}

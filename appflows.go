@@ -618,7 +618,7 @@ func flowWindow() (w flowWin) {
 		switch {
 		case in > 4000:
 			w.live++
-		case in == 0 && f.synack > 0 && (out > 0 || syn >= 2): // synack > 0: адрес вообще отвечает на соединение
+		case in == 0 && (f.synack > 0 && (out > 0 || syn >= 2) || syn >= 3): // synack > 0: адрес вообще отвечает на соединение
 			w.stuck++
 		}
 	}
