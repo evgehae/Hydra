@@ -116,7 +116,7 @@ def fetch(days=14):
     if not base or not token:
         print('::notice::опыт устройств не подтянут: не заданы HYDRA_COLLECT_URL и EXPORT_TOKEN')
         return None
-    req = urllib.request.Request(f'{base}/v1/export?days={days}', headers={'Authorization': 'Bearer ' + token})
+    req = urllib.request.Request(f'{base}/v1/export?days={days}', headers={'Authorization': 'Bearer ' + token, 'User-Agent': 'Hydra-CI'})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read().decode('utf-8'))
