@@ -282,7 +282,7 @@ object AiDns {
             "people-pa.clients6.google.com", "waa-pa.clients6.google.com", "signaler-pa.clients6.google.com", "apis.google.com",
             "suggestqueries.google.com", "assistant-s3-pa.googleapis.com", "proactivebackend-pa.googleapis.com",
             "robinfrontend-pa.googleapis.com", "notebooklm-pa.googleapis.com", "notebook-pa.googleapis.com",
-            "labs.google", "labs.google.com", "flow.google", "jules.google", "jules.google.com", "deepmind.google", "deepmind.com",
+            "labs.google", "labs.google.com", "flow.google", "flow.google.com", "jules.google", "jules.google.com", "deepmind.google", "deepmind.com",
             "generativeai.google", "aisandbox-pa.googleapis.com", "aitestkitchen.withgoogle.com",
             "stitch.withgoogle.com", "opal.google", "opal.google.com", "opal.withgoogle.com",
             "lookerstudio.google.com", "datastudio.google.com", "daily-cloudcode-pa.googleapis.com",
@@ -746,7 +746,7 @@ object AiDns {
         urls.add("https://raw.githubusercontent.com/ImMALWARE/dns.malw.link/master/hosts")
         var saved = 0
         val geminiKeys = listOf("gemini", "bard", "aistudio", "notebooklm", "makersuite", "generativelanguage",
-            "alkali", "aisandbox", "aitestkitchen", "deepmind", "jules", "stitch", "opal", "lookerstudio", "datastudio")
+            "alkali", "aisandbox", "aitestkitchen", "flow.google", "labs.google", "deepmind", "jules", "stitch", "opal", "lookerstudio", "datastudio")
         val mergeLines = ArrayList<String>()
         for (u in urls.filter { it.isNotBlank() }.distinct().take(10)) {
             val body = get(u) ?: continue
@@ -1295,7 +1295,7 @@ object AiDns {
         "chatgpt" to listOf("com.openai.chatgpt"),
         "claude" to listOf("com.anthropic.claude"),
         "grok" to listOf("ai.x.grok", "ai.x.grom", "ai.x.grol"),
-        "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.notebooklm", "com.google.android.googlequicksearchbox"),
+        "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.notebooklm", "com.google.android.googlequicksearchbox", "com.google.android.apps.labs.whisk"),
         "copilot" to listOf("com.microsoft.copilot"),
         "perplexity" to listOf("ai.perplexity.app.android"),
         "supercell" to listOf("com.supercell.clashofclans", "com.supercell.brawlstars", "com.supercell.clashroyale", "com.supercell.squadbusters"),

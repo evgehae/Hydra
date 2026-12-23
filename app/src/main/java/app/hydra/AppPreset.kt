@@ -14,7 +14,7 @@ object AppPreset {
     private val packages = listOf(
         // ИИ
         "com.openai.chatgpt", "com.anthropic.claude", "ai.x.grok", "ai.x.grom", "ai.x.grol",
-        "com.google.android.apps.bard", "com.deepseek.chat", "com.microsoft.copilot", "ai.perplexity.app.android",
+        "com.google.android.apps.bard", "com.google.android.apps.labs.whisk", "com.deepseek.chat", "com.microsoft.copilot", "ai.perplexity.app.android",
         // мессенджеры, видео
         "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram",
         "com.whatsapp", "com.whatsapp.w4b",
