@@ -455,6 +455,8 @@ fun HomeScreen(
             AiStatusRow(prefs, vpn.active)
         }
         Spacer(Modifier.weight(3.2f))
+        CommunityRow() // патч 121
+        Spacer(Modifier.height(12.dp))
     }
     wlText?.let { t ->
 

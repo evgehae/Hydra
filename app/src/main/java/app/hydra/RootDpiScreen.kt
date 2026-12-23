@@ -44,7 +44,7 @@ fun NetRootSection(prefs: Prefs, vpn: VpnController) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    SectionTitle("Общая база опыта")
+    SectionLabel("Общая база опыта") // патч 121: тот же стиль, что у остальных разделов (был без отступов и крупнее)
     SettingRow(
         "Обновить общую базу опыта",
         subtitle = "Подтянуть свежие рабочие стратегии из репозитория; раз в сутки Гидра делает это сама. Ничего не отправляется.",
