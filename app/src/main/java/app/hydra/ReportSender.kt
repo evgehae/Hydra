@@ -87,6 +87,19 @@ object ReportSender {
         }.start()
     }
 
+    /** Отчёт о вылете — только по настоящему сбою. Установка обновления тоже обрывает сессию, но это не сбой. */
+    fun sendIfCrashed(ctx: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val e = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 1).firstOrNull() ?: return
+            // 2 сигнал, 3 нехватка памяти, 4 вылет, 5 вылет в ядре, 6 зависание (ANR)
+            if (e.reason !in 2..6 || e.timestamp <= Ext.long(ctx, "report_exit_ts")) return
+            Ext.setLong(ctx, "report_exit_ts", e.timestamp)
+            send(ctx, "вылет или убит системой (причина ${e.reason})")
+        } catch (_: Throwable) { }
+    }
+
     /** Все настройки без секретов — чтобы по отчёту можно было повторить их как значения по умолчанию. */
     fun settingsDump(ctx: Context): String {
         val secret = Regex("(?i)key|token|secret|account|license|priv|_id$|install")

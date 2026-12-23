@@ -263,9 +263,7 @@ class HydraVpnService : VpnService() {
                 try { watchTgTunnel(prefsNow) } catch (_: Throwable) { }
                 if (!crashChecked) {
                     crashChecked = true
-                    try {
-                        if (mobile.Mobile.getJournal(60).contains("прошлая сессия оборвалась")) ReportSender.send(applicationContext, "вылет или убит системой")
-                    } catch (_: Throwable) { }
+                    ReportSender.sendIfCrashed(applicationContext)
                 }
                 try { Telemetry.maybeSend(applicationContext) } catch (_: Throwable) { } // патч 112: опыт на сборщик раз в сутки
                 if (!raw.startsWith("up")) {

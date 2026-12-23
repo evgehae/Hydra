@@ -1151,7 +1151,7 @@ object AiDns {
                 val regs = listOf("packs") + statics.keys.filter { it != "packs" }
                 val hmap = LinkedHashMap<String, List<String>>()
                 for (d in serviceDomains(svc)) {
-                    val ips = regs.firstNotNullOfOrNull { r -> statics[r]?.get(d)?.filter { !isAws(it) }?.takeIf { it.isNotEmpty() } } ?: continue
+                    val ips = regs.firstNotNullOfOrNull { r -> statics[r]?.get(d)?.filter { !isAws(it) && it !in DEAD_PACK_IPS }?.takeIf { it.isNotEmpty() } } ?: continue
                     // Патч 107: адрес из пакета, который не отвечает ни на 9339, ни на 443, не подставляем: имя пусть резолвится
                     // обычно (через DNS туннеля), как id.supercell.com, который у всех работает. Иначе вход в Supercell ID, магазин и
                     // скачивание ресурсов игры (game-assets) уходят в пустоту — игра, которой нужно обновиться или войти заново, зависает.
@@ -1230,9 +1230,11 @@ object AiDns {
      * (accounts.supercell.com и game-assets.* → 2.27.118.34): отчёт МТС 21.12 всё ещё показывал их. Карта пересобирается только при
      * смене версии данных, поэтому мёртвые записи убираются при чтении: имя тогда резолвится обычным путём через туннель.
      */
-    private fun dropDeadPack(t: String): String = t.lines().filter { l ->
+    private fun dropDeadPack(t: String): String = t.lines().mapNotNull { l ->
         val ips = l.substringAfter('=', "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        ips.isEmpty() || !ips.all { it in DEAD_PACK_IPS }
+        // патч 124: мёртвый адрес убирается и из списка, где есть другие, — раньше такая строка оставалась целиком
+        if (ips.none { it in DEAD_PACK_IPS }) l
+        else ips.filter { it !in DEAD_PACK_IPS }.takeIf { it.isNotEmpty() }?.let { l.substringBefore('=') + "=" + it.joinToString(",") }
     }.joinToString("\n")
     fun proxyRoutes(ctx: Context): List<String> =
         ((sp(ctx).getString("ov_routes", "") ?: "") + "," + (sp(ctx).getString("ov_custom_routes", "") ?: ""))
