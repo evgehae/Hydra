@@ -261,6 +261,12 @@ class HydraVpnService : VpnService() {
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
                 try { watchSlotConnect(prefsNow, raw) } catch (_: Throwable) { }
                 try { watchTgTunnel(prefsNow) } catch (_: Throwable) { }
+                if (!crashChecked) {
+                    crashChecked = true
+                    try {
+                        if (mobile.Mobile.getJournal(60).contains("прошлая сессия оборвалась")) ReportSender.send(applicationContext, "вылет или убит системой")
+                    } catch (_: Throwable) { }
+                }
                 try { Telemetry.maybeSend(applicationContext) } catch (_: Throwable) { } // патч 112: опыт на сборщик раз в сутки
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L
@@ -1100,6 +1106,7 @@ private fun effectiveProtocol(): String {
      * конфига, который тебя и лечил). Не чаще раза в 90 с и не больше трёх подряд без единого ответа.
      */
     private var bhSeen = -1L
+    private var crashChecked = false
     private var bhLastAt = 0L
 
     private fun watchAppTraffic(prefs: Prefs) {
@@ -1110,6 +1117,7 @@ private fun effectiveProtocol(): String {
         if (bhSeen < 0L) bhSeen = bh
         if (bh > bhSeen) {
             bhSeen = bh
+            ReportSender.send(this, "чёрная дыра") // патч 120
             val sp = getSharedPreferences("blackhole", 0)
             // не чаще раза в 10 минут, чтобы одно упрямое приложение не устроило бесконечные перезапуски
             if (now - bhLastAt < 240_000L && now - sp.getLong("restart", 0L) > 600_000L && prefs.autoHeal) {

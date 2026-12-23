@@ -73,6 +73,7 @@ fun HomeScreen(
     onDiag: () -> Unit,
     onSpecialWarp: () -> Unit = {},
 ) {
+    ReportConsentDialog() // патч 120
     val ctx = LocalContext.current
     val hasAccount = account.id.isNotEmpty() || account.wgId.isNotEmpty()
     val needAppsToast = stringResource(R.string.need_apps_toast)

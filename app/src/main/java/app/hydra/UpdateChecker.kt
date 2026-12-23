@@ -94,7 +94,8 @@ object UpdateChecker {
     private val shaByUrl = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private fun fetchLatest(repo: String): Info? {
-        val url = URL("https://api.github.com/repos/$repo/releases/latest")
+        // патч 120: репозиторий приватный, без ключа GitHub отвечает 404 — спрашиваем через свой сборщик
+        val url = URL(if (repo == DEFAULT_REPO) "${ReportSender.BASE}/v1/latest" else "https://api.github.com/repos/$repo/releases/latest")
         val c = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 15000

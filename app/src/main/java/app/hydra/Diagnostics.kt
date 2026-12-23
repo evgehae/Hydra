@@ -217,6 +217,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     }
     sb.append("\n--- хронология ключевых событий (без шума, за всё сохранённое время) ---\n")
     sb.append(try { keyTimeline(jr) } catch (t: Throwable) { "н/д\n" })
+    try { sb.append(ReportSender.settingsDump(ctx)) } catch (_: Throwable) {}
     sb.append("\n--- журнал ---\n")
     sb.append(jr)
     return sb.toString()

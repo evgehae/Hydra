@@ -524,7 +524,15 @@ fun AdvancedScreen(
             SettingRow(stringResource(R.string.speed_test), onClick = { dlg = "speed" })
         }
 
-        SectionLabel(stringResource(R.string.adv_sec_other))
+        ExpandableSection(stringResource(R.string.adv_sec_other), initiallyExpanded = false) {
+        RowDivider()
+        SettingRow("📢 Канал WARP CLAUDE", subtitle = "Новости и обновления", onClick = { ReportSender.openLink(ctx, ReportSender.CHANNEL) })
+        SettingRow("💬 Обсуждение", subtitle = "Помощь, идеи, тестирование", onClick = { ReportSender.openLink(ctx, ReportSender.CHAT) })
+        var reportAuto by remember { mutableStateOf(ReportSender.enabled(ctx)) }
+        SettingSwitchRow("Отчёты о сбоях", "Отправлять разработчику при зависании или вылете (без адресов и ключей)", reportAuto) {
+            reportAuto = it; ReportSender.setEnabled(ctx, it)
+        }
+        SettingRow("Отправить отчёт сейчас", subtitle = "Если что-то не работает", onClick = { ReportSender.send(ctx, "кнопка", manual = true) })
 
         RowDivider()
         SettingRow(stringResource(R.string.settings_language),
@@ -561,6 +569,7 @@ fun AdvancedScreen(
             val appVer = remember { try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?" } catch (_: Throwable) { "?" } }
             NoteText(stringResource(R.string.about_text, appVer))
             NoteText(stringResource(R.string.licenses_text))
+        }
         }
         Spacer(Modifier.height(24.dp))
     }
