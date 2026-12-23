@@ -58,6 +58,9 @@ object UpdateChecker {
         return if (p.contains('/')) p else DEFAULT_REPO
     }
 
+    /** Патч 125: последняя проверка не получила ответ GitHub. */
+    @Volatile var failed = false
+
     /**
      * @param force игнорировать «уже спрашивали сегодня»
      * @param onResult в UI-потоке: null если обновлений нет / ошибка сети без UI
@@ -81,6 +84,7 @@ object UpdateChecker {
             } catch (_: Throwable) {
                 null
             }
+            failed = info == null
             val cur = currentVersionCode(ctx)
             val newer = info != null && info.versionCode > cur && info.apkUrl.isNotEmpty()
             // на главный поток

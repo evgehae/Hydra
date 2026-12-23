@@ -13,6 +13,7 @@ import java.io.StringWriter
 class HydraApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        try { Prefs(this).migrate() } catch (_: Throwable) { } // патч 125: заводские настройки до всего остального
         try { mobile.Mobile.incidentInit(filesDir.absolutePath) } catch (_: Throwable) { }
         NetworkWake.register(this)
         // умное обслуживание: списки, приоритеты операторов, автопоиск обхода ИИ — сразу при запуске приложения

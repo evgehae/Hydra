@@ -551,8 +551,8 @@ fun AdvancedScreen(
                     UpdateChecker.check(ctx, force = true) { info: UpdateChecker.Info? ->
                         updateCheckBusy = false
                         if (info == null) {
-                            updateCheckMsg = "актуально"
-                            Toast.makeText(ctx, "Обновлений нет", Toast.LENGTH_SHORT).show()
+                            updateCheckMsg = if (UpdateChecker.failed) "не удалось" else "актуально"
+                            Toast.makeText(ctx, if (UpdateChecker.failed) "Не удалось проверить, попробуйте позже" else "Обновлений нет", Toast.LENGTH_SHORT).show()
                         } else {
                             updateCheckMsg = info.tag
                             forceUpdateInfo = info

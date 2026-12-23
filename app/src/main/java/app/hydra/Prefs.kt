@@ -147,12 +147,12 @@ class Prefs(ctx: Context) {
         }
 
     var tgGate: Boolean
-        get() = sp.getBoolean("tg_gate", false)   // на ТВ Telegram нет — проверка по умолчанию выключена
+        get() = sp.getBoolean("tg_gate", !isTv)   // на ТВ Telegram нет — проверка по умолчанию выключена
         set(v) { sp.edit().putBoolean("tg_gate", v).apply() }
 
     /** Патч 99: второй туннель только для Telegram (через HKG), остальное идёт через основной. По умолчанию выключен. */
     var tgTunnel: Boolean
-        get() = sp.getBoolean("tg_tunnel", !isTv)
+        get() = sp.getBoolean("tg_tunnel", false)
         set(v) { sp.edit().putBoolean("tg_tunnel", v).apply() }
 
     /** Wi-Fi, который ведёт в запрещённый дата-центр: туннель идёт через мобильную сеть (12 часов). */
@@ -187,12 +187,12 @@ class Prefs(ctx: Context) {
 
     /** Уведомление при смене стратегии. */
     var notifyStrategy: Boolean
-        get() = sp.getBoolean("notify_strategy", false)
+        get() = sp.getBoolean("notify_strategy", true)
         set(v) { sp.edit().putBoolean("notify_strategy", v).apply() }
 
     /** Уведомление при ошибках / reconnect. */
     var notifyErrors: Boolean
-        get() = sp.getBoolean("notify_errors", false)
+        get() = sp.getBoolean("notify_errors", true)
         set(v) { sp.edit().putBoolean("notify_errors", v).apply() }
 
     /** Показывать постоянную плитку статуса (ongoing). */
@@ -267,7 +267,7 @@ class Prefs(ctx: Context) {
      * Имеет смысл только при useRoot=true и наличии root.
      */
     var rootHealEnhanced: Boolean
-        get() = sp.getBoolean("root_heal", true)
+        get() = sp.getBoolean("root_heal", false)
         set(v) { sp.edit().putBoolean("root_heal", v).apply() }
 
     /** Сколько плохих проверок подряд до начала лечения (1 или 2). */
@@ -413,6 +413,8 @@ class Prefs(ctx: Context) {
 
     /** Однократная миграция: прежнее умолчание «DME,LED,SVX,…» заменяется на «DME». */
     fun migrate() {
+        // патч 125: пустые настройки бывают только при чистой установке — у обновившихся тут уже есть defaults_ver
+        if (sp.all.isEmpty()) applyFactoryDefaults()
         if (sp.getInt("defaults_ver", 0) < 2) {
             val cur = sp.getString("colo_block", null)
             if (cur != null && cur.replace(" ", "").startsWith("DME,LED")) sp.edit().remove("colo_block").apply()
@@ -434,7 +436,23 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("upd_check_at", 0L)
         set(v) { sp.edit().putLong("upd_check_at", v).apply() }
 
-    fun resetAll() { sp.edit().clear().apply() }
+    fun resetAll() { sp.edit().clear().apply(); applyFactoryDefaults() }
+
+    /** Заводские настройки: только чистая установка и «Сбросить все настройки». Уже настроенное не трогается. */
+    private fun applyFactoryDefaults() {
+        sp.edit()
+            .putBoolean("ai_dns_on", true)
+            .putString("ai_dns_prov", "dagami")
+            .putString("ai_dns_svc", "chatgpt,claude,grok,gemini,supercell,4pda")
+            .putBoolean("tg_tunnel", !isTv)
+            .putBoolean("tg_gate", false)
+            .putBoolean("notify_strategy", false)
+            .putBoolean("notify_errors", false)
+            .putBoolean("root_heal", true)
+            .putBoolean("special_warp", false)
+            .putInt("defaults_ver", 3)
+            .apply()
+    }
 
     companion object {
         const val DEFAULT_ROUTES =
@@ -446,13 +464,13 @@ class Prefs(ctx: Context) {
         try { mobile.Mobile.defaultBlockedColos() } catch (t: Throwable) { "DME" }
 
     var aiDnsEnabled: Boolean
-        get() = sp.getBoolean("ai_dns_on", true)
+        get() = sp.getBoolean("ai_dns_on", false)
         set(v) { sp.edit().putBoolean("ai_dns_on", v).apply() }
     var aiDnsProvider: String
-        get() = sp.getString("ai_dns_prov", "dagami") ?: "dagami"
+        get() = sp.getString("ai_dns_prov", "geodema") ?: "geodema"
         set(v) { sp.edit().putString("ai_dns_prov", v).apply() }
     var aiDnsServices: String
-        get() = sp.getString("ai_dns_svc", "chatgpt,claude,grok,gemini,supercell,4pda") ?: "chatgpt,claude,grok,gemini,supercell,4pda"
+        get() = sp.getString("ai_dns_svc", "chatgpt,claude,grok,gemini") ?: "chatgpt,claude,grok,gemini"
         set(v) { sp.edit().putString("ai_dns_svc", v).apply() }
     var aiDnsCache: String
         get() = sp.getString("ai_dns_cache", "") ?: ""
