@@ -12,7 +12,7 @@ import java.net.URL
  * Новый пользователь с Билайном/МТС получает уже готовые подсказки с первого запуска; личный опыт сети всегда важнее.
  */
 object Priors {
-    private const val URL_API = "https://hydra-collect.evgehae-cff.workers.dev/v1/priors"
+    private const val URL_API = "https://api.github.com/repos/evgehae/Hydra/contents/priors.json"
 
     fun load(ctx: Context) {
         try {

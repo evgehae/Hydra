@@ -227,12 +227,6 @@ fun AdvancedScreen(
     val engine = remember { try { mobile.Mobile.version() } catch (t: Throwable) { "n/a" } }
 
     SubPage(stringResource(R.string.menu_advanced), onBack) {
-        // Патч 121: канал и чат были внутри свёрнутого «Прочего» в самом конце страницы, их никто не находил
-        SectionLabel("Сообщество")
-        RowDivider()
-        SettingRow("📢 Канал WARP CLAUDE", subtitle = "Новости и обновления", onClick = { ReportSender.openLink(ctx, ReportSender.CHANNEL) })
-        SettingRow("💬 Обсуждение", subtitle = "Помощь, идеи, тестирование", onClick = { ReportSender.openLink(ctx, ReportSender.CHAT) })
-
         SectionLabel(stringResource(R.string.adv_sec_apps))
         RowDivider()
         SettingRow(stringResource(R.string.conn_apps), onClick = onApps)
@@ -532,6 +526,10 @@ fun AdvancedScreen(
 
         ExpandableSection(stringResource(R.string.adv_sec_other), initiallyExpanded = false) {
         RowDivider()
+        SettingRow("📢 Канал WARP CLAUDE", subtitle = "Новости и обновления", onClick = { ReportSender.openLink(ctx, ReportSender.CHANNEL) })
+        RowDivider()
+        SettingRow("💬 Обсуждение", subtitle = "Помощь, идеи, тестирование", onClick = { ReportSender.openLink(ctx, ReportSender.CHAT) })
+        RowDivider()
         var reportAuto by remember { mutableStateOf(ReportSender.enabled(ctx)) }
         SettingSwitchRow("Отчёты о сбоях", "Отправлять разработчику при зависании или вылете (без адресов и ключей)", reportAuto) {
             reportAuto = it; ReportSender.setEnabled(ctx, it)
@@ -575,7 +573,6 @@ fun AdvancedScreen(
             NoteText(stringResource(R.string.licenses_text))
         }
         }
-        Spacer(Modifier.height(88.dp)) // патч 121: «О программе» и «Движок: …» уходили под панель навигации
     }
 
     forceUpdateInfo?.let { info: UpdateChecker.Info ->

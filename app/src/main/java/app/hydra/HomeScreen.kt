@@ -454,8 +454,6 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
             AiStatusRow(prefs, vpn.active)
         }
-        Spacer(Modifier.height(16.dp))
-        CommunityRow() // патч 122: сразу под карточкой, а не у нижнего края (там ряд закрывала панель навигации)
         Spacer(Modifier.weight(3.2f))
     }
     wlText?.let { t ->
