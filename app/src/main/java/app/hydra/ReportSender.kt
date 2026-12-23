@@ -57,6 +57,7 @@ object ReportSender {
     private fun build(ctx: Context, reason: String): String {
         val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Throwable) { "?" }
         val sb = StringBuilder("Hydra auto report · $reason · app $ver · android ${android.os.Build.VERSION.SDK_INT} · ${android.os.Build.MANUFACTURER}\n")
+        sb.append("\n--- ЛОВУШКИ ---\n").append(try { mobile.Mobile.trapSummary() } catch (_: Throwable) { "н/д\n" })
         sb.append("\n--- движок ---\n").append(try { mobile.Mobile.diagnostics() } catch (_: Throwable) { "н/д\n" })
         sb.append("\n--- журнал ---\n").append(try { mobile.Mobile.getJournal(400) } catch (_: Throwable) { "" })
         return scrub(sb.toString()).takeLast(200_000)

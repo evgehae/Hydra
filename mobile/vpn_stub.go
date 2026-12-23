@@ -28,3 +28,8 @@ func RelayCheck(ip, sni string) string { return "down" }
 
 // TgTunnelState — заглушка (патч 99).
 func TgTunnelState() string { return "off" }
+
+func TrapCount() int64    { return 0 }
+func TrapSummary() string { return "" }
+func TrapNote(msg string)  {}
+func SetTrapHeal(v bool)  {}

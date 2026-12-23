@@ -31,6 +31,59 @@ type staleGuard struct {
 	seen     map[staleKey]struct{}
 	rstAt    map[staleKey]time.Time
 	disabled bool
+	kill     map[[4]byte]*killRule // патч 127: сброс соединений одного больного сервиса
+}
+
+type killRule struct {
+	until time.Time
+	fresh map[staleKey]bool // соединения, открытые уже после сброса, не трогаем
+}
+
+// killDst — 20 секунд сбрасывать прежние соединения с этими адресами; остальные не трогаются.
+func (g *staleGuard) killDst(ips [][4]byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.kill == nil {
+		g.kill = map[[4]byte]*killRule{}
+	}
+	now := time.Now()
+	for ip, r := range g.kill {
+		if now.After(r.until) {
+			delete(g.kill, ip)
+		}
+	}
+	for _, ip := range ips {
+		g.kill[ip] = &killRule{until: now.Add(20 * time.Second), fresh: map[staleKey]bool{}}
+	}
+}
+
+func (g *staleGuard) killed(p []byte, ihl int, now time.Time) []byte {
+	var dst [4]byte
+	copy(dst[:], p[16:20])
+	r := g.kill[dst]
+	if r == nil || now.After(r.until) {
+		return nil
+	}
+	if p[9] == 17 {
+		if binary.BigEndian.Uint16(p[ihl+2:]) == 443 && now.Sub(r.until.Add(-20*time.Second)) < staleQuicGrace {
+			return buildICMPv4Unreach(p)
+		}
+		return nil
+	}
+	if p[9] != 6 || len(p) < ihl+20 {
+		return nil
+	}
+	t := p[ihl:]
+	k := staleKey{dst: dst, sp: binary.BigEndian.Uint16(t[0:]), dp: binary.BigEndian.Uint16(t[2:])}
+	copy(k.src[:], p[12:16])
+	if t[13]&0x02 != 0 {
+		r.fresh[k] = true
+		return nil
+	}
+	if r.fresh[k] || t[13]&0x04 != 0 {
+		return nil
+	}
+	return buildStaleRST(p, ihl)
 }
 
 var (
@@ -62,6 +115,11 @@ func (g *staleGuard) check(p []byte) []byte {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if len(g.kill) > 0 {
+		if r := g.killed(p, ihl, time.Now()); r != nil {
+			return r
+		}
+	}
 	if g.disabled {
 		return nil
 	}

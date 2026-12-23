@@ -34,6 +34,7 @@ type flowStat struct {
 	// Патч 117: байты данных TCP (без заголовков) и отметки начала текущего окна детектора.
 	dataOut, dataIn uint64
 	mOut, mIn, mRx  uint64
+	mTx             uint64
 	mSyn            int
 }
 
@@ -463,6 +464,12 @@ func famOfName(name string) string {
 		strings.Contains(n, "robinfrontend") || strings.Contains(n, "assistant-s3") || strings.Contains(n, "proactivebackend") ||
 		strings.Contains(n, "generativelanguage"):
 		return "Gemini и ассистент Google"
+	case strings.Contains(n, "chatgpt") || strings.Contains(n, "openai") || strings.Contains(n, "oaistatic") || strings.Contains(n, "oaiusercontent"):
+		return "ChatGPT"
+	case strings.Contains(n, "claude") || strings.Contains(n, "anthropic"):
+		return "Claude"
+	case strings.Contains(n, "grok") || n == "x.ai" || strings.HasSuffix(n, ".x.ai"):
+		return "Grok"
 	case strings.Contains(n, "4pda"):
 		return "4PDA"
 	case strings.Contains(n, "supercell") || strings.Contains(n, "clashofclans") || strings.Contains(n, "brawlstars") ||
@@ -589,9 +596,11 @@ func tcpPayload(p []byte, ihl int) uint64 {
 
 // flowWin — что происходило у приложений с прошлого вызова flowWindow.
 type flowWin struct {
-	stuck, live     int
-	syn             int
-	dataOut, dataIn uint64
+	stuck, live      int
+	syn              int
+	dataOut, dataIn  uint64
+	groups           map[string]*trapGroup // патч 127: по сервисам и адресам
+	dnsSilent, dnsOK int
 }
 
 // flowWindow — Патч 117: «чёрная дыра» считается по окну, а не за всё время. Раньше адрес, когда-то отдавший 4 КБ,
@@ -603,10 +612,31 @@ func flowWindow() (w flowWin) {
 	for k, f := range flowMap {
 		syn, out, in, rx := f.syn-f.mSyn, f.dataOut-f.mOut, f.dataIn-f.mIn, f.rxB-f.mRx
 		f.mSyn, f.mOut, f.mIn, f.mRx = f.syn, f.dataOut, f.dataIn, f.rxB
+		if k.port == 53 && k.proto == 17 {
+			if rx > 0 {
+				w.dnsOK++
+			} else if out := f.txB - f.mTx; out > 0 {
+				w.dnsSilent++
+			}
+		}
+		txWas := f.mTx
+		f.mTx = f.txB
 		if k.port == 53 || famOf(k) == "Telegram" { // у Telegram свой путь и свой монитор
 			continue
 		}
 		if k.proto != 6 {
+			// патч 127: UDP-игры и звонки — сервер раньше отвечал, мы шлём, а он замолчал
+			if k.proto == 17 && k.port != 443 && f.rxB > 0 && rx == 0 && f.txB-txWas > 200 {
+				name := fmt.Sprintf("адрес %d.%d.x.x UDP:%d", k.ip[0], k.ip[1], k.port)
+				if w.groups == nil {
+					w.groups = map[string]*trapGroup{}
+				}
+				w.groups[name] = &trapGroup{stuck: 1}
+			} else if k.proto == 17 && k.port != 443 && rx > 0 {
+				if g := w.groups[fmt.Sprintf("адрес %d.%d.x.x UDP:%d", k.ip[0], k.ip[1], k.port)]; g != nil {
+					g.live++
+				}
+			}
 			if rx > 4000 {
 				w.live++
 			}
@@ -615,6 +645,28 @@ func flowWindow() (w flowWin) {
 		w.syn += syn
 		w.dataOut += out
 		w.dataIn += in
+		// патч 127: ловушка считает каждый сервис отдельно — молчащий YouTube виден, даже если остальное работает
+		name := famOf(k)
+		if name == "" {
+			name = ipNames[k.ip]
+		}
+		if name == "" {
+			name = fmt.Sprintf("адрес %d.%d.x.x:%d", k.ip[0], k.ip[1], k.port)
+		}
+		if w.groups == nil {
+			w.groups = map[string]*trapGroup{}
+		}
+		g := w.groups[name]
+		if g == nil {
+			g = &trapGroup{}
+			w.groups[name] = g
+		}
+		if in > 0 {
+			g.live++
+		} else if f.synack > 0 && (out > 0 || syn >= 2) || syn >= 3 {
+			g.stuck++
+			g.ips = append(g.ips, k.ip)
+		}
 		switch {
 		case in > 4000:
 			w.live++

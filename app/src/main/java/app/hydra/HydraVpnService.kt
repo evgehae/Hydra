@@ -1104,6 +1104,36 @@ private fun effectiveProtocol(): String {
      * конфига, который тебя и лечил). Не чаще раза в 90 с и не больше трёх подряд без единого ответа.
      */
     private var bhSeen = -1L
+    private var trapSeen = -1L
+    private var proxyCheckAt = 0L
+    @Volatile private var proxyHealAt = 0L
+    private val proxyFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Прокси обхода ИИ ходят мимо туннеля, ядро их не видит: раз в 5 минут проверяем, открывается ли 443. */
+    private fun checkDirectProxies() {
+        Thread {
+            try {
+                for (ip in AiDns.proxyRoutes(applicationContext).take(8)) {
+                    val s = java.net.Socket()
+                    val ok = try {
+                        s.bind(java.net.InetSocketAddress(0))
+                        protect(s)
+                        s.connect(java.net.InetSocketAddress(ip, 443), 5000)
+                        true
+                    } catch (_: Exception) { false } finally { try { s.close() } catch (_: Exception) {} }
+                    val n = if (ok) 0 else (proxyFails[ip] ?: 0) + 1
+                    // два провала подряд; записываем один раз, пока не оживёт
+                    if (n == 2) mobile.Mobile.trapNote("прямой прокси обхода ИИ не отвечает: $ip:443")
+                    proxyFails[ip] = n
+                    // умер прямой прокси — подбираем другой, не чаще раза в полчаса
+                    if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 1_800_000L) {
+                        proxyHealAt = System.currentTimeMillis()
+                        AiDns.rebuildNow(applicationContext) { jlog("🩺 прокси ИИ заменяю: $it") }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }.start()
+    }
     private var crashChecked = false
     private var bhLastAt = 0L
 
@@ -1113,6 +1143,12 @@ private fun effectiveProtocol(): String {
         // делаем то же, что человек ползунком: полный перезапуск службы.
         val bh = try { mobile.Mobile.blackholeCount() } catch (_: Throwable) { 0L }
         if (bhSeen < 0L) bhSeen = bh
+        try { mobile.Mobile.setTrapHeal(prefs.autoHeal) } catch (_: Throwable) { }
+        // патч 127: ловушка сработала — отчёт уходит сам (с согласия, не чаще раза в 8 часов)
+        val traps = try { mobile.Mobile.trapCount() } catch (_: Throwable) { 0L }
+        if (trapSeen >= 0L && traps > trapSeen) ReportSender.send(this, "ловушка")
+        trapSeen = traps
+        if (now - proxyCheckAt > 300_000L) { proxyCheckAt = now; checkDirectProxies() }
         if (bh > bhSeen) {
             bhSeen = bh
             ReportSender.send(this, "чёрная дыра") // патч 120

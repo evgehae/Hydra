@@ -198,6 +198,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
         }
         sb.append("слот меняется только когда: YouTube провален два раза подряд; слот не подключается ~40 с; либо (при выключенном TG-туннеле) YouTube жив, а Telegram молчит. Telegram при включённом TG-туннеле слот не меняет: за него отвечает TG-туннель\n")
     } catch (_: Throwable) {}
+    sb.append("\n--- ЛОВУШКИ (что не отвечало) ---\n").append(try { mobile.Mobile.trapSummary() } catch (_: Throwable) { "н/д\n" })
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
     sb.append(try { appTrafficReport() } catch (t: Throwable) { "" })

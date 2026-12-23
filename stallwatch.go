@@ -47,6 +47,9 @@ func (e *Engine) stallWatch(ctx context.Context, dev *attemptDev, actx context.C
 			flightAdd(fmt.Sprintf("пакеты ↑%d ↓%d · SYN %d · данные ↑%d Б ↓%d Б · крупных ↓%d · адресов без ответа %d, живых %d · потери очереди %d, ошибки TUN %d",
 				ds, dr, w.syn, w.dataOut, w.dataIn, big-pbig, w.stuck, w.live, drops-pdrop, werr-perr))
 			pbig, pdrop, perr = big, drops, werr
+			if kill := trapCheck(w.groups, w.dnsSilent, w.dnsOK, fmt.Sprintf("пакеты ↑%d ↓%d за 8 с", ds, dr)); len(kill) > 0 {
+				e.guard.killDst(kill)
+			}
 			switch {
 			case w.live > 0:
 				bh = 0
