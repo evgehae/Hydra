@@ -940,7 +940,11 @@ func TgTunnelState() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.up {
-		return fmt.Sprintf("up|%s|%s|%d|%s", m.colo, m.strat, m.rttMs, m.acc)
+		via := ""
+		if arbViaMain() { // патч 119: Telegram идёт через основной туннель, TG-туннель в запасе
+			via = "|main"
+		}
+		return fmt.Sprintf("up|%s|%s|%d|%s%s", m.colo, m.strat, m.rttMs, m.acc, via)
 	}
 	return "search|" + strings.ReplaceAll(m.status, "|", "/")
 }
@@ -963,6 +967,7 @@ func tgTunnelDiag() string {
 	} else {
 		out += "   запомненного входа для этой сети пока нет\n"
 	}
+	out += arbDiag() // патч 119
 	out += "   хроника TG-туннеля (последние события):\n"
 	tgEvMu.Lock()
 	for _, l := range tgEvents {
@@ -992,6 +997,10 @@ func tgMergeCheck(res string) string {
 	tgMu.Unlock()
 	if m == nil {
 		return res
+	}
+	arbNoteMain(res) // патч 119: результат основного туннеля до подмены строк Telegram
+	if arbViaMain() {
+		return res // Telegram идёт через основной туннель по решению арбитра: его проверка и есть правда
 	}
 	m.mu.Lock()
 	up, e := m.up, m.eng

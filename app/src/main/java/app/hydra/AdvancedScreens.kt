@@ -558,7 +558,8 @@ fun AdvancedScreen(
         SettingRow(stringResource(R.string.about_title), stringResource(R.string.engine_label, engine),
             onClick = { showLicenses = !showLicenses })
     if (showLicenses) {
-            NoteText(stringResource(R.string.about_text))
+            val appVer = remember { try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?" } catch (_: Throwable) { "?" } }
+            NoteText(stringResource(R.string.about_text, appVer))
             NoteText(stringResource(R.string.licenses_text))
         }
         Spacer(Modifier.height(24.dp))

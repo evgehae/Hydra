@@ -587,6 +587,7 @@ class HydraVpnService : VpnService() {
         mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode && !prefs.tgTunnel)
             // Патч 100: не только HKG (794 мс, 15:26 18.12 Telegram и оттуда молчал)
             try { mobile.Mobile.setTGTunnel(prefs.tgTunnel, "FRA,AMS,ARN,RIX,HKG") } catch (_: Throwable) { }
+            try { mobile.Mobile.setTGSpecial(prefs.specialWarpMode) } catch (_: Throwable) { } // патч 119: арбитр пути Telegram
             mobile.Mobile.setYouTubeGate(prefs.ytGate)
             mobile.Mobile.setRotate(prefs.rotate)
             try { mobile.Mobile.setPoolTargets(prefs.strategyPoolSize.toLong()) } catch (_: Throwable) { }

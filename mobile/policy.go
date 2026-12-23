@@ -369,3 +369,20 @@ func currentTGTunnel() (bool, string) {
 	defer polMu.Unlock()
 	return polTG, polTGColo
 }
+
+// Патч 119: арбитру пути Telegram нужно знать, включено ли «особое подключение»: там слот при молчащем Telegram меняет пул
+// слотов (Kotlin), а в обычном режиме путь основного туннеля меняет движок.
+var polTGSpecial bool
+
+// SetTGSpecial сообщает ядру, включено ли «особое подключение» (вызывается при каждом запуске туннеля).
+func SetTGSpecial(on bool) {
+	polMu.Lock()
+	polTGSpecial = on
+	polMu.Unlock()
+}
+
+func currentTGSpecial() bool {
+	polMu.Lock()
+	defer polMu.Unlock()
+	return polTGSpecial
+}

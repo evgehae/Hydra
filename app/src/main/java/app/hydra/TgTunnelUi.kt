@@ -21,7 +21,8 @@ fun tgTunnelUp(): Boolean = try { mobile.Mobile.tgTunnelState().startsWith("up")
 fun tgTunnelText(st: String): String {
     val p = st.split("|")
     return when (p.firstOrNull()) {
-        "up" -> "Telegram: через ${p.getOrElse(1) { "?" }} ✔ · ${p.getOrElse(3) { "?" }} мс"
+        "up" -> if (p.getOrElse(5) { "" } == "main") "Telegram: через основной туннель ✔ · TG-туннель (${p.getOrElse(1) { "?" }}) в запасе"
+                else "Telegram: через ${p.getOrElse(1) { "?" }} ✔ · ${p.getOrElse(3) { "?" }} мс"
         "search" -> "Telegram: ищу рабочий вход… " + p.getOrElse(1) { "" }
         else -> ""
     }
