@@ -119,6 +119,12 @@ func (e *Engine) ServiceCheck(ctx context.Context) string {
 					rtt, n, perr = d.tlsProbeTo(ctx, tip, t.host, 4*time.Second)
 				}
 			}
+			if perr != nil && ctx.Err() == nil && strings.HasPrefix(t.name, "Медиа") {
+				time.Sleep(2500 * time.Millisecond) // патч 128: разовый обрыв видео не повод краснить карту
+				if ctx.Err() == nil {
+					rtt, n, perr = d.tlsProbeTo(ctx, tip, t.host, 4*time.Second)
+				}
+			}
 			if perr == nil {
 				okN++
 				fmt.Fprintf(&b, "  ✔ %s (%s → %s) TLS %d Б за %d мс\n", t.name, t.host, tip.String(), n, rtt.Milliseconds())

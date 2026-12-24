@@ -32,32 +32,32 @@ type PacketDevice interface {
 type Runner func(ctx context.Context, dev PacketDevice, s Strategy) error
 
 type EngineConfig struct {
-	LocalIP      net.IP // IPv4-адрес внутри туннеля (из аккаунта)
-	Strategies   []Strategy
+	LocalIP         net.IP // IPv4-адрес внутри туннеля (из аккаунта)
+	Strategies      []Strategy
 	ExtraStrategies []Strategy // патч 49: запас для слота: подключается, когда стратегии слота исчерпаны (SlotRelaxLevel>=1)
-	Runner       Runner
-	Policy       *ColoPolicy
-	SoftFallback bool // если все адреса ведут в запрещённый дата-центр — всё равно подключиться
-	Mem          *Memory
-	NetKey       func() string
-	NetChanged   <-chan struct{} // сигнал «сеть сменилась» от Android
-	ProbeEvery   time.Duration
-	UpTimeout    time.Duration // сколько ждать первого ответа после старта стратегии
-	BadProbes    int           // сколько проб подряд без ответа = туннель умер
-	TCPCheck     bool          // проверять реальную передачу TCP
-	TCPTimeout   time.Duration // ожидание SYN-ACK (по умолчанию 2 с)
-	NetAlive     func() bool   // есть ли вообще интернет мимо туннеля (nil — не проверять)
-	DropV6       bool          // в аккаунте нет IPv6: пакеты v6 из TUN отбрасываются
-	Parallel     int           // >1: параллельная гонка стратегий и горячий резерв; 0/1 — по очереди
-	NetState     func() string // "ok" | "whitelist" | "dead": доступен ли зарубежный интернет (nil — не проверять)
-	WLScan       func(ctx context.Context) []string // какие SNI проходят к Cloudflare в режиме белых списков
-	CanRun       func(Strategy) bool                // можно ли сейчас запускать стратегию (например, свободен ли аккаунт WG)
-	Allow        func(Strategy) bool                // разрешена ли стратегия выбранным протоколом (nil — все)
-	ServiceGate  bool                               // после подключения проверять Telegram и обходить дата-центры, где он недоступен
-	YouTubeGate  bool                               // после подключения проверять YouTube (для ТВ, где Telegram нет)
-	Rotate       bool                               // плановая ротация потоков по FlowTTL (патч 4)
-	NoSlotRelax  bool                               // патч 51: пробный движок не меняет общий уровень «ослабления» слота
-	Probation    bool                               // патч 73: аккаунт слота ещё не доказал, что пропускает данные
+	Runner          Runner
+	Policy          *ColoPolicy
+	SoftFallback    bool // если все адреса ведут в запрещённый дата-центр — всё равно подключиться
+	Mem             *Memory
+	NetKey          func() string
+	NetChanged      <-chan struct{} // сигнал «сеть сменилась» от Android
+	ProbeEvery      time.Duration
+	UpTimeout       time.Duration                      // сколько ждать первого ответа после старта стратегии
+	BadProbes       int                                // сколько проб подряд без ответа = туннель умер
+	TCPCheck        bool                               // проверять реальную передачу TCP
+	TCPTimeout      time.Duration                      // ожидание SYN-ACK (по умолчанию 2 с)
+	NetAlive        func() bool                        // есть ли вообще интернет мимо туннеля (nil — не проверять)
+	DropV6          bool                               // в аккаунте нет IPv6: пакеты v6 из TUN отбрасываются
+	Parallel        int                                // >1: параллельная гонка стратегий и горячий резерв; 0/1 — по очереди
+	NetState        func() string                      // "ok" | "whitelist" | "dead": доступен ли зарубежный интернет (nil — не проверять)
+	WLScan          func(ctx context.Context) []string // какие SNI проходят к Cloudflare в режиме белых списков
+	CanRun          func(Strategy) bool                // можно ли сейчас запускать стратегию (например, свободен ли аккаунт WG)
+	Allow           func(Strategy) bool                // разрешена ли стратегия выбранным протоколом (nil — все)
+	ServiceGate     bool                               // после подключения проверять Telegram и обходить дата-центры, где он недоступен
+	YouTubeGate     bool                               // после подключения проверять YouTube (для ТВ, где Telegram нет)
+	Rotate          bool                               // плановая ротация потоков по FlowTTL (патч 4)
+	NoSlotRelax     bool                               // патч 51: пробный движок не меняет общий уровень «ослабления» слота
+	Probation       bool                               // патч 73: аккаунт слота ещё не доказал, что пропускает данные
 }
 
 func DefaultEngineConfig() EngineConfig {
@@ -80,23 +80,23 @@ type Status struct {
 }
 
 type Engine struct {
-	rx, tx uint64 // байты из туннеля в приложения / из приложений в туннель; первыми в структуре: 64-битные атомарные операции на 32-битных ARM требуют выравнивания
-	cfg     EngineConfig
-	tun     io.ReadWriteCloser
-	out     chan []byte // пакеты из TUN (от приложений)
-	probeQ  chan []byte
-	port    uint16
-	tcpPort uint16
-	tcpSeq  uint32
-	tcpAck  chan struct{}
-	nextID  uint32
-	events  chan Event
-	tunDead chan struct{}
-	once    sync.Once
-	soft    atomic.Bool
-	guard   staleGuard // Патч 88: соединения прошлого запуска ядра получают RST (см. staleflows.go)
-	softUntil     time.Time // патч 48: когда закончится автоматический режим «любой дата-центр»
-	blockedRounds int       // патч 48: сколько кругов подряд все адреса вели в запрещённые дата-центры
+	rx, tx        uint64 // байты из туннеля в приложения / из приложений в туннель; первыми в структуре: 64-битные атомарные операции на 32-битных ARM требуют выравнивания
+	cfg           EngineConfig
+	tun           io.ReadWriteCloser
+	out           chan []byte // пакеты из TUN (от приложений)
+	probeQ        chan []byte
+	port          uint16
+	tcpPort       uint16
+	tcpSeq        uint32
+	tcpAck        chan struct{}
+	nextID        uint32
+	events        chan Event
+	tunDead       chan struct{}
+	once          sync.Once
+	soft          atomic.Bool
+	guard         staleGuard // Патч 88: соединения прошлого запуска ядра получают RST (см. staleflows.go)
+	softUntil     time.Time  // патч 48: когда закончится автоматический режим «любой дата-центр»
+	blockedRounds int        // патч 48: сколько кругов подряд все адреса вели в запрещённые дата-центры
 
 	// статистика работы (под mu)
 	nConnect, nFailover, nLost int
@@ -112,7 +112,7 @@ type Engine struct {
 	inOutage, outageLogged     bool
 	wlLast                     time.Time
 	badColo                    map[string]time.Time
-	badColoHits map[string]int // сколько раз colo «провалился» до бана // дата-центры, через которые не доходит Telegram
+	badColoHits                map[string]int // сколько раз colo «провалился» до бана // дата-центры, через которые не доходит Telegram
 
 	// Патч 4: время до подключения + ротации резерва
 	lastConnDur time.Duration
@@ -146,17 +146,17 @@ func NewEngine(tun io.ReadWriteCloser, cfg EngineConfig) *Engine {
 		cfg.NetKey = func() string { return "default" }
 	}
 	return &Engine{
-		cfg:     cfg,
-		tun:     tun,
-		out:     make(chan []byte, 512),
-		probeQ:  make(chan []byte, 16),
-		port:    uint16(20000 + rand.Intn(20000)),
-		tcpPort: uint16(41000 + rand.Intn(20000)),
-		tcpAck:  make(chan struct{}, 1),
-		events:  make(chan Event, 64),
-		tunDead: make(chan struct{}),
-		waiters: map[uint16]chan string{},
-		status:  Status{State: "connecting"},
+		cfg:      cfg,
+		tun:      tun,
+		out:      make(chan []byte, 512),
+		probeQ:   make(chan []byte, 16),
+		port:     uint16(20000 + rand.Intn(20000)),
+		tcpPort:  uint16(41000 + rand.Intn(20000)),
+		tcpAck:   make(chan struct{}, 1),
+		events:   make(chan Event, 64),
+		tunDead:  make(chan struct{}),
+		waiters:  map[uint16]chan string{},
+		status:   Status{State: "connecting"},
 		testFail: make(chan struct{}, 1),
 		tried:    map[string]time.Time{},
 	}
@@ -264,14 +264,15 @@ type attemptDev struct {
 	tcpPort uint16
 	tcpSeq  uint32
 	tcpAck  chan struct{}
-	active  int32         // 1 — через эту карту идёт трафик приложений
-	sent    int32         // сколько пакетов клиент туннеля забрал у нас (пробы и трафик)
-	recv    int32         // сколько пакетов клиент туннеля отдал нам
-	wake    chan struct{} // будит ReadPacket, когда карта становится активной
-	stats   atomic.Value  // func() string: дополнительные счётчики клиента туннеля (например WireGuard)
-	tcpMu   sync.Mutex    // одновременно идёт одна TCP-проба
-	tcpSt   atomic.Value  // tcpProbeState
+	active  int32                    // 1 — через эту карту идёт трафик приложений
+	sent    int32                    // сколько пакетов клиент туннеля забрал у нас (пробы и трафик)
+	recv    int32                    // сколько пакетов клиент туннеля отдал нам
+	wake    chan struct{}            // будит ReadPacket, когда карта становится активной
+	stats   atomic.Value             // func() string: дополнительные счётчики клиента туннеля (например WireGuard)
+	tcpMu   sync.Mutex               // одновременно идёт одна TCP-проба
+	tcpSt   atomic.Value             // tcpProbeState
 	tlsp    atomic.Pointer[tlsProbe] // активная TLS-проба медиа-пути (патч 39)
+	up      atomic.Pointer[tunConn]  // патч 128: отправка отчёта через туннель
 }
 
 type tcpProbeState struct {
@@ -353,6 +354,9 @@ func (d *attemptDev) WritePacket(pkt []byte) error {
 	}
 	if id, res, ok := ParseAReply(pkt, d.port+1); ok {
 		d.e.deliver(id, res)
+		return nil
+	}
+	if c := d.up.Load(); c != nil && c.feed(pkt) {
 		return nil
 	}
 	if tp := d.tlsp.Load(); tp != nil && tp.feed(pkt) {
@@ -832,7 +836,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				sawBlocked = true
 				if ep != "" {
 					blocked[epKey] = time.Now().Add(10 * time.Minute)
-				blocked[prefix24(epKey)] = time.Now().Add(10 * time.Minute)
+					blocked[prefix24(epKey)] = time.Now().Add(10 * time.Minute)
 					Logf("   адрес %s ведёт в запрещённый %s — остальные стратегии с ним пропускаю на 10 минут", ep, r.coloBlocked)
 				}
 			}

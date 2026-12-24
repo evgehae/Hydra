@@ -659,7 +659,9 @@ func flowWindow() (w flowWin) {
 		g := w.groups[name]
 		if g == nil {
 			g = &trapGroup{}
-			w.groups[name] = g
+			if !trapNoise(name) { // счётчики и рекламу не ловим и не лечим
+				w.groups[name] = g
+			}
 		}
 		if in > 0 {
 			g.live++

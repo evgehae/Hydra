@@ -265,6 +265,7 @@ class HydraVpnService : VpnService() {
                     crashChecked = true
                     ReportSender.sendIfCrashed(applicationContext)
                 }
+                ReportSender.flushPending(applicationContext)
                 try { Telemetry.maybeSend(applicationContext) } catch (_: Throwable) { } // патч 112: опыт на сборщик раз в сутки
                 if (!raw.startsWith("up")) {
                     tunnelUpSince = 0L

@@ -60,7 +60,7 @@ object ReportSender {
         sb.append("\n--- ЛОВУШКИ ---\n").append(try { mobile.Mobile.trapSummary() } catch (_: Throwable) { "н/д\n" })
         sb.append("\n--- движок ---\n").append(try { mobile.Mobile.diagnostics() } catch (_: Throwable) { "н/д\n" })
         sb.append("\n--- журнал ---\n").append(try { mobile.Mobile.getJournal(400) } catch (_: Throwable) { "" })
-        return scrub(sb.toString()).takeLast(200_000)
+        return scrub(sb.toString()).takeLast(150_000)
     }
 
     /** Отправить сейчас (в фоне). manual — по кнопке: согласие не требуется, ответ показывается. */
@@ -71,21 +71,52 @@ object ReportSender {
             if (System.currentTimeMillis() - Ext.long(app, "report_last") < 8 * 3600_000L) return
             Ext.setLong(app, "report_last", System.currentTimeMillis())
         }
+        if (manual) Toast.makeText(app, "Отправляю отчёт…", Toast.LENGTH_SHORT).show()
         Thread {
-            val msg = try {
-                val id = Ext.str(app, "install_id").ifBlank { java.util.UUID.randomUUID().toString().also { Ext.setStr(app, "install_id", it) } }
-                val body = build(app, reason).toByteArray(Charsets.UTF_8)
-                val c = (URL("$BASE/v1/report?id=$id").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 20000
-                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                }
-                try {
-                    c.outputStream.use { it.write(body) }
-                    if (c.responseCode in 200..299) "Отчёт отправлен, спасибо!" else "Не отправлено: сервер ответил ${c.responseCode}"
-                } finally { c.disconnect() }
-            } catch (t: Throwable) { "Не отправлено: ${t.message}" }
+            val body = build(app, reason)
+            val err = post(app, body)
+            // патч 128: не ушло — держим на телефоне и повторяем позже
+            if (err != null) try { pending(app).writeText(body) } catch (_: Throwable) { }
+            val msg = if (err == null) "Отчёт отправлен, спасибо!" else "Пока не отправлено ($err). Повторю сам позже."
             if (manual) android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
         }.start()
+    }
+
+    private fun pending(ctx: Context) = java.io.File(ctx.filesDir, "report-pending.txt")
+
+    @Volatile private var flushAt = 0L
+
+    /** Раз в 10 минут пробуем отправить то, что не ушло (не старше трёх суток). */
+    fun flushPending(ctx: Context) {
+        val now = System.currentTimeMillis()
+        if (now - flushAt < 600_000L) return
+        flushAt = now
+        val f = pending(ctx)
+        if (!f.exists()) return
+        if (now - f.lastModified() > 3 * 86_400_000L) { f.delete(); return }
+        Thread { try { if (post(ctx.applicationContext, f.readText()) == null) f.delete() } catch (_: Throwable) { } }.start()
+    }
+
+    /** null — принято; иначе почему нет. Сначала через туннель, потом напрямую. */
+    private fun post(ctx: Context, body: String): String? {
+        val id = Ext.str(ctx, "install_id").ifBlank { java.util.UUID.randomUUID().toString().also { Ext.setStr(ctx, "install_id", it) } }
+        val host = BASE.removePrefix("https://")
+        val tunnel = try {
+            val ip = java.net.InetAddress.getAllByName(host).first { it is java.net.Inet4Address }.hostAddress ?: ""
+            mobile.Mobile.tunnelPost(ip, host, "/v1/report?id=$id", body)
+        } catch (t: Throwable) { t.message ?: "ошибка" }
+        // 429 — суточный лимит на сборщике: повторять незачем
+        if (tunnel == "200" || tunnel == "429") return null
+        return try {
+            val c = (URL("$BASE/v1/report?id=$id").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 20000
+                setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+            }
+            try {
+                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (c.responseCode in 200..299 || c.responseCode == 429) null else "сервер ответил ${c.responseCode}"
+            } finally { c.disconnect() }
+        } catch (t: Throwable) { "туннель: $tunnel; напрямую: ${t.message}" }
     }
 
     /** Отчёт о вылете — только по настоящему сбою. Установка обновления тоже обрывает сессию, но это не сбой. */

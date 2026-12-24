@@ -156,3 +156,14 @@ func TrapSummary() string {
 	}
 	return fmt.Sprintf("последние %d (новые внизу):\n%s\n", len(last), strings.Join(last, "\n"))
 }
+
+// trapNoise — реклама и счётчики: они молчат постоянно и никому не мешают (патч 128, по отчётам 24.12).
+func trapNoise(name string) bool {
+	for _, s := range []string{"amplitude", "mc.yandex", "appmetrica", "googletagmanager", "google-analytics", "doubleclick",
+		"googlesyndication", "googleadservices", "app-measurement", "crashlytics", "appsflyer", "adjust.com", "sentry.io", "edna.ru"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}

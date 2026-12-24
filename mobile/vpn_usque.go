@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"strconv"
 	"context"
 	"fmt"
 	"io"
@@ -387,6 +388,21 @@ func RelayCheck(ip, sni string) string {
 }
 
 // ServiceCheck проверяет через действующий туннель доступность Telegram и других сервисов.
+// TunnelPost — POST через туннель (патч 128). Возвращает код ответа или текст ошибки.
+func TunnelPost(ip, host, path, body string) string {
+	vpnMu.Lock()
+	e := vpnEngine
+	vpnMu.Unlock()
+	if e == nil {
+		return "туннель не поднят"
+	}
+	code, err := e.TunnelPost(ip, host, path, []byte(body))
+	if err != nil {
+		return err.Error()
+	}
+	return strconv.Itoa(code)
+}
+
 func ServiceCheck() string {
 	vpnMu.Lock()
 	e := vpnEngine

@@ -174,6 +174,8 @@ fun DiagnosticsScreen(
             stringResource(R.string.diag_sys_sub),
             onClick = { showSys = true }
         )
+        SettingRow("Отправить отчёт разработчику", subtitle = "Без адресов и ключей", onClick = { ReportSender.send(ctx, "кнопка", manual = true) })
+        RowDivider()
         SettingRow(
             stringResource(R.string.diag_share),
             stringResource(R.string.diag_share_sub),
