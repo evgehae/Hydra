@@ -7,7 +7,9 @@ import (
 	"strings"
 )
 
-const defaultMasqueSNI = "consumer-masque.cloudflareclient.com"
+// Патч 130: имя по умолчанию — как у Usque. Захват 25.12 на Wi-Fi: Гидра слала consumer-masque.cloudflareclient.com
+// в первом же пакете и не получила ни одного ответа по UDP 443; Usque с этим именем на тех же адресах не ходит.
+const defaultMasqueSNI = "speed.cloudflare.com"
 
 func hostOnly(ep string) string {
 	h, _, err := net.SplitHostPort(ep)
@@ -107,7 +109,7 @@ func MasqueStrategies(acc *Account) []Strategy {
 	}
 	// другое имя в TLS — только с самыми удачными фейками
 	for _, alt := range []struct{ alias, name string }{
-		{"speed", "speed.cloudflare.com"},
+		{"std", "consumer-masque.cloudflareclient.com"}, // родное имя — запасным вариантом
 		{"www", "www.cloudflare.com"},
 	} {
 		for _, ep := range eps {
