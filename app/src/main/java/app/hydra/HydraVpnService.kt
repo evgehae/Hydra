@@ -1147,7 +1147,9 @@ private fun effectiveProtocol(): String {
         try { mobile.Mobile.setTrapHeal(prefs.autoHeal) } catch (_: Throwable) { }
         // патч 127: ловушка сработала — отчёт уходит сам (с согласия, не чаще раза в 8 часов)
         val traps = try { mobile.Mobile.trapCount() } catch (_: Throwable) { 0L }
-        if (trapSeen >= 0L && traps > trapSeen) ReportSender.send(this, "ловушка")
+        // патч 129: ждём 2 минуты, чтобы в отчёт попало, помогло ли лечение
+        if (trapSeen >= 0L && traps > trapSeen) android.os.Handler(mainLooper).postDelayed(
+            { ReportSender.send(applicationContext, "ловушка") }, 120_000L)
         trapSeen = traps
         if (now - proxyCheckAt > 300_000L) { proxyCheckAt = now; checkDirectProxies() }
         if (bh > bhSeen) {

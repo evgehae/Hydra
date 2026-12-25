@@ -97,7 +97,8 @@ func trapCheck(groups map[string]*trapGroup, dnsSilent, dnsOK int, state string)
 			continue
 		}
 		need := 2
-		if strings.HasPrefix(name, "адрес ") {
+		// патч 129: один молчащий адрес часто просто ждёт ответа — даём ему ещё окно
+		if strings.HasPrefix(name, "адрес ") || v.stuck < 2 {
 			need = 3
 		}
 		if t.stuck >= need && now.Sub(t.fired) > 10*time.Minute {

@@ -33,7 +33,8 @@ object ReportSender {
         catch (_: Throwable) { Toast.makeText(ctx, url, Toast.LENGTH_LONG).show() }
     }
 
-    private val keepDomains = listOf("youtube.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com", "telegram.org", "cloudflare.com", "cloudflareclient.com", "google.com")
+    private val keepDomains = listOf("youtube.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com", "telegram.org", "cloudflare.com", "cloudflareclient.com", "google.com",
+        "whatsapp.com", "whatsapp.net", "instagram.com", "discord.com", "openai.com", "chatgpt.com", "claude.ai", "anthropic.com", "x.ai", "supercell.com", "googleapis.com")
 
     fun scrub(text: String): String {
         var s = text
