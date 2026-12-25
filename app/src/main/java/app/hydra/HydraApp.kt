@@ -16,6 +16,8 @@ class HydraApp : Application() {
         try { Prefs(this).migrate() } catch (_: Throwable) { } // патч 125: заводские настройки до всего остального
         try { mobile.Mobile.incidentInit(filesDir.absolutePath) } catch (_: Throwable) { }
         NetworkWake.register(this)
+        // патч 131: процесс ожил по любой причине, а VPN нужен — поднимаем (с задержкой: обычный запуск идёт сам)
+        android.os.Handler(mainLooper).postDelayed({ Watchdog.check(this, "запуск приложения") }, 4000L)
         // умное обслуживание: списки, приоритеты операторов, автопоиск обхода ИИ — сразу при запуске приложения
         Thread {
             try {

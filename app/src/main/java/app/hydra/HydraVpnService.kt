@@ -166,6 +166,7 @@ class HydraVpnService : VpnService() {
         }
         registerScreenReceiver()
         startVpn()
+        Watchdog.schedule(this) // патч 131
         return START_STICKY
     }
 
@@ -1683,6 +1684,11 @@ private fun effectiveProtocol(): String {
         } catch (t: Throwable) {
             jlog("RECOVERY_FAILED level=$level: ${t.message}")
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (Prefs(this).wantConnected) Watchdog.schedule(this, 5_000L)
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun registerScreenReceiver() {
