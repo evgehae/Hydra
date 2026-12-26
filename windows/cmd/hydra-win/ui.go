@@ -21,6 +21,8 @@ import (
 	"time"
 
 	hydra "hydra/core"
+
+	"golang.org/x/sys/windows"
 )
 
 //go:embed ui.html
@@ -47,11 +49,12 @@ func runUI(hidden bool) (code int) {
 		}
 	}()
 	// без прав администратора перезапускаем себя с запросом Windows
-	if exec.Command("net", "session").Run() != nil {
+	// спрашиваем саму Windows: «net session» врёт, если отключена служба «Сервер» (LTSC, облегчённые сборки)
+	if !windows.GetCurrentProcessToken().IsElevated() {
 		exe, err := os.Executable()
-		if err == nil {
+		if err == nil && !(len(os.Args) > 2 && os.Args[2] == "--elevated") { // второй раз не перезапускаемся
 			q := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
-			if exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList up -Verb RunAs -WindowStyle Hidden").Run() == nil {
+			if exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList 'up','--elevated' -Verb RunAs -WindowStyle Hidden").Run() == nil {
 				return 0
 			}
 		}
