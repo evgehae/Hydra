@@ -179,57 +179,58 @@ func proxied(ips, real []net.IP) []net.IP {
 	return out
 }
 
-// aiBypass подбирает для каждого сервиса первый Smart DNS, чей прокси открывается по TLS. Вызывать ДО маршрутов Гидры.
-// Возвращает карту для ядра и адреса прокси (их надо пустить напрямую).
-var aiOK sync.Map // какие сервисы ИИ получили прокси (для окна)
-
-func aiBypass(rep *reporter, on map[string]bool) (string, []string) {
+// aiBypass подбирает для каждого сервиса первый Smart DNS, чей прокси открывается по TLS. Сервисы проверяются
+// одновременно, уже после подключения; allow пускает адрес мимо Гидры.
+func aiBypass(rep *reporter, on map[string]bool, allow func(string)) string {
+	var (
+		text strings.Builder
+		mu   sync.Mutex
+		wg   sync.WaitGroup
+	)
 	for _, svc := range aiServices {
 		aiOK.Delete(svc.name)
 	}
-	var text strings.Builder
-	direct := map[string]bool{}
 	for _, svc := range aiServices {
 		if !on[svc.name] {
 			continue
 		}
-		real := lookupVia("1.1.1.1", svc.main)
-		found := false
-		for _, p := range smartDNS {
-			for _, srv := range p.servers {
-				ips := proxied(lookupVia(srv, svc.main), real)
-				if len(ips) == 0 || !tlsOK(ips[0], svc.main) {
-					continue
-				}
-				n := 0
-				for _, d := range svc.domains {
-					got := proxied(lookupVia(srv, d), lookupVia("1.1.1.1", d))
-					if len(got) == 0 {
+		name, main, domains := svc.name, svc.main, svc.domains
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			real := lookupVia("1.1.1.1", main)
+			for _, p := range smartDNS {
+				for _, srv := range p.servers {
+					ips := proxied(lookupVia(srv, main), real)
+					if len(ips) == 0 {
 						continue
 					}
-					text.WriteString(d + "=" + got[0].String() + "\n")
-					direct[got[0].String()+"/32"] = true
-					n++
+					allow(ips[0].String())
+					if !tlsOK(ips[0], main) {
+						continue
+					}
+					n := 0
+					for _, d := range domains {
+						got := proxied(lookupVia(srv, d), lookupVia("1.1.1.1", d))
+						if len(got) == 0 {
+							continue
+						}
+						allow(got[0].String())
+						mu.Lock()
+						text.WriteString(d + "=" + got[0].String() + "\n")
+						mu.Unlock()
+						n++
+					}
+					if n > 0 {
+						aiOK.Store(name, true)
+						rep.say("   %s: прокси найден через %s", name, p.name)
+						return
+					}
 				}
-				rep.say("   %s: прокси найден через %s (доменов %d)", svc.name, p.name, n)
-				found = n > 0
-				if found {
-					aiOK.Store(svc.name, true)
-				}
-				break
 			}
-			if found {
-				break
-			}
-		}
-		if !found {
-			rep.say("   %s: рабочий прокси не найден, пойдёт через WARP как всё остальное", svc.name)
-		}
+			rep.say("   %s: рабочий прокси не найден", name)
+		}()
 	}
-	var list []string
-	for p := range direct {
-		list = append(list, p)
-	}
-	sort.Strings(list)
-	return text.String(), list
+	wg.Wait()
+	return text.String()
 }

@@ -32,27 +32,57 @@ type settings struct {
 	avoid  map[string]bool // входы, отвергнутые кнопкой «Сменить конфиг»
 }
 
-func runUI() int {
+func mark(ok bool) string {
+	if ok {
+		return "✔"
+	}
+	return "✘"
+}
+
+func runUI(hidden bool) (code int) {
+	showConsole(false)
+	defer func() {
+		if code != 0 {
+			showConsole(true)
+		}
+	}()
 	// без прав администратора перезапускаем себя с запросом Windows
 	if exec.Command("net", "session").Run() != nil {
 		exe, err := os.Executable()
 		if err == nil {
 			q := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
-			if exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList up -Verb RunAs").Run() == nil {
+			if exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList up -Verb RunAs -WindowStyle Hidden").Run() == nil {
 				return 0
 			}
 		}
 		os.Stdout.WriteString("Нужны права администратора: правой кнопкой → «Запуск от имени администратора».\n")
 		return 2
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		return 2
+	}
+	moved, ierr := install(exe)
+	if ierr != nil {
+		showConsole(true)
+		os.Stdout.WriteString("Не удалось установить: " + ierr.Error() + "\n")
+		return 2
+	}
+	if moved {
+		return 0
+	}
+	if u := runningURL(); u != "" { // уже запущена: просто показать окно
+		if !hidden {
+			openWindow(u)
+		}
+		return 0
+	}
 	rep := &reporter{}
 	dir := dataDir()
 	hydra.SetJournalFile(filepath.Join(dir, "journal.log"))
 	rep.say("hydra-win %s, %s", version, time.Now().Format("2006-01-02 15:04:05"))
-	if _, err := os.Stat(filepath.Join(reportDir(dir), "wintun.dll")); err != nil {
-		rep.say("Рядом с программой нет wintun.dll: распакуй весь архив в одну папку.")
-		return 2
-	}
+	reports := filepath.Join(dir, "reports")
+	_ = os.MkdirAll(reports, 0o755)
 
 	set := settings{On: map[string]bool{"telegram": true, "youtube": true, "masque": true, "wireguard": true, "check": true,
 		"ai_ChatGPT": true, "ai_Claude": true, "ai_Gemini": true, "ai_Grok": true}}
@@ -64,7 +94,7 @@ func runUI() int {
 	var mu sync.Mutex // сеанс и состояние
 	var cur *session
 	busy := false
-	report := filepath.Join(reportDir(dir), "hydra-win-up-"+time.Now().Format("20060102-150405")+".txt")
+	report := filepath.Join(reports, "hydra-win-up-"+time.Now().Format("20060102-150405")+".txt")
 	logText := func() string {
 		rep.mu.Lock()
 		defer rep.mu.Unlock()
@@ -129,6 +159,35 @@ func runUI() int {
 		save()
 	}
 
+	// живой пинг через Гидру (1.1.1.1 всегда идёт через карту) — для прибора «Качество»
+	var pings []int // мс, -1 = нет ответа
+	go func() {
+		for range time.Tick(2 * time.Second) {
+			mu.Lock()
+			on := cur != nil && !busy
+			if !on {
+				pings = nil
+			}
+			mu.Unlock()
+			if !on {
+				continue
+			}
+			t, ms := time.Now(), -1
+			if c, err := net.DialTimeout("tcp", "1.1.1.1:443", 2*time.Second); err == nil {
+				ms = int(time.Since(t).Milliseconds())
+				c.Close()
+			}
+			mu.Lock()
+			pings = append(pings, ms)
+			if len(pings) > 20 {
+				pings = pings[1:]
+			}
+			mu.Unlock()
+		}
+	}()
+	auto := autostartOn()
+	var quit func()
+
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return 2
@@ -167,6 +226,17 @@ func runUI() int {
 			info["ms"] = e.RTT.Milliseconds()
 			info["via"] = e.Strategy
 			info["checks"], _ = cur.checks.Load().(string)
+			info["rx"], info["tx"] = cur.engine.Traffic()
+			lost := 0
+			for _, p := range pings {
+				if p < 0 {
+					lost++
+				}
+			}
+			if n := len(pings); n > 0 {
+				info["ping"] = pings[n-1]
+				info["loss"] = lost * 100 / n
+			}
 		}
 		var ai []string
 		for _, s := range aiServices {
@@ -175,6 +245,7 @@ func runUI() int {
 			}
 		}
 		info["ai"] = ai
+		info["auto"], info["console"] = auto, consoleShown
 		mu.Unlock()
 		text := logText()
 		if len(text) > 6000 {
@@ -209,6 +280,45 @@ func runUI() int {
 		}
 	}))
 
+	// кнопки настроек
+	action := func(path string, f func(on bool)) {
+		mux.HandleFunc(path, guard(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				f(r.URL.Query().Get("on") == "1")
+			}
+		}))
+	}
+	action("/console", showConsole)
+	action("/autostart", func(on bool) {
+		if err := setAutostart(on); err != nil {
+			rep.say("Автозапуск: не получилось (%v)", err)
+		}
+		v := autostartOn()
+		mu.Lock()
+		auto = v
+		mu.Unlock()
+	})
+	action("/reports", func(bool) { _ = exec.Command("explorer", reports).Start() })
+	action("/quit", func(bool) { go quit() })
+	mux.HandleFunc("/icon.png", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(iconPNG)
+	})
+	quit = func() {
+		for i := 0; i < 60; i++ {
+			mu.Lock()
+			b := busy
+			mu.Unlock()
+			if !b {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		stopNow()
+		_ = os.Remove(urlFile())
+		os.Exit(0)
+	}
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		rep.say("Не открылось окно управления: %v", err)
@@ -217,7 +327,29 @@ func runUI() int {
 	url := "http://" + ln.Addr().String() + "/?k=" + key
 	go func() { _ = http.Serve(ln, mux) }()
 	os.Stdout.WriteString("\nОкно управления открыто. Если его нет, открой адрес:\n  " + url + "\nЧтобы выйти, закрой это чёрное окно или нажми Ctrl+C.\n\n")
-	openWindow(url)
+	_ = os.WriteFile(urlFile(), []byte(url), 0o600)
+	if hidden { // автозапуск при входе в Windows: окно не открываем, подключаемся сами
+		go func() {
+			for i := 0; i < 6; i++ {
+				mu.Lock()
+				n := set
+				ok := cur != nil || busy
+				mu.Unlock()
+				if !ok {
+					start(n)
+				}
+				time.Sleep(20 * time.Second)
+				mu.Lock()
+				ok = cur != nil
+				mu.Unlock()
+				if ok {
+					return
+				}
+			}
+		}()
+	} else {
+		openWindow(url)
+	}
 
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -240,7 +372,7 @@ func runUI() int {
 func openWindow(url string) {
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
 		edge := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
-		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size=430,820").Start() == nil {
+		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size=1000,820").Start() == nil {
 			return
 		}
 	}

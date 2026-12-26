@@ -25,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.4.0 (окно как в Android)"
+const version = "0.5.0"
 
 func main() {
 	setUTF8Console()
@@ -46,7 +46,7 @@ func main() {
 	case "help", "-h", "--help":
 		usage()
 	case "up":
-		code := runUI()
+		code := runUI(len(args) > 1 && args[1] == "--hidden")
 		if code != 0 { // окно не должно закрыться сразу
 			fmt.Println()
 			fmt.Println("Нажми Enter, чтобы закрыть окно…")

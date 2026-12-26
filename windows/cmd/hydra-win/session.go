@@ -8,8 +8,10 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -144,17 +146,33 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 		err = gerr
 		return
 	}
-	overrides, proxies := "", []string(nil)
-	if len(ai) > 0 {
-		rep.say("Подбираю прокси для ИИ (до минуты)…")
-		overrides, proxies = aiBypass(rep, ai) // до маршрутов Гидры: спрашиваем напрямую
+	var bypass []string
+	if len(ai) > 0 { // DNS-серверы для подбора прокси спрашиваем напрямую
+		for _, p := range smartDNS {
+			for _, srv := range p.servers {
+				bypass = append(bypass, srv+"/32")
+			}
+		}
 	}
-	bypass := proxies
 	if full {
-		bypass = append(endpointNets(strategies), proxies...)
+		bypass = append(endpointNets(strategies), bypass...)
 	}
 	added := directRoutes(gw, bypass)
-	s.undo = append(s.undo, func() { removeDirect(gw, added) })
+	var amu sync.Mutex
+	closed := false
+	allow := func(ip string) {
+		amu.Lock()
+		defer amu.Unlock()
+		if !closed {
+			added = append(added, directRoutes(gw, []string{ip + "/32"})...)
+		}
+	}
+	s.undo = append(s.undo, func() {
+		amu.Lock()
+		defer amu.Unlock()
+		closed = true
+		removeDirect(gw, added)
+	})
 	if full && len(added) == 0 {
 		err = errors.New("не добавились прямые маршруты (нужны права администратора)")
 		return
@@ -193,7 +211,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 		return
 	}
 	useDNS(rep)
-	hydra.SetDNSOverrides(overrides)
+	hydra.SetDNSOverrides("")
 	hydra.SetTunAddr(addr)
 
 	mem, _ := hydra.LoadMemory(filepath.Join(dir, "memory.json"))
@@ -229,7 +247,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 				defer stopCk()
 				yt, tg := parseChecks(e.ServiceCheck(ck))
 				if ctx.Err() == nil {
-					sess.checks.Store("TG " + word(tg) + " · YT " + word(yt))
+					sess.checks.Store("TG " + mark(tg) + " · YT " + mark(yt))
 				}
 				return
 			}
@@ -256,6 +274,15 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 			}
 			go watchApps(ctx, rep, apps, skip, os.Getpid())
 		}
+	}
+	if len(ai) > 0 {
+		go func() {
+			text := aiBypass(rep, ai, allow)
+			if ctx.Err() == nil {
+				hydra.SetDNSOverrides(text)
+				_ = exec.Command("ipconfig", "/flushdns").Run()
+			}
+		}()
 	}
 	return
 }
