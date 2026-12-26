@@ -103,11 +103,13 @@ func trapCheck(groups map[string]*trapGroup, dnsSilent, dnsOK int, state string)
 		}
 		if t.stuck >= need && now.Sub(t.fired) > 10*time.Minute {
 			t.fired, t.healed = now, 0
-			trapCount.Add(1)
+			if trapImportant(name) {
+				trapCount.Add(1) // только это отправляет автоотчёт
+			}
 			Incident("TRAP", "не отвечает: %s · адресов без ответа %d · %s\n%s", name, v.stuck, state, FlightLog(4))
 		}
 		// лечим только этот сервис: сброс сразу и ещё раз через полминуты, если не помогло
-		if trapHealOn.Load() && len(v.ips) > 0 && (t.fired == now && t.healed == 0 || t.healed == 1 && now.Sub(t.fired) >= 30*time.Second) {
+		if trapHealOn.Load() && len(v.ips) > 0 && !strings.HasPrefix(name, "адрес ") && (t.fired == now && t.healed == 0 || t.healed == 1 && now.Sub(t.fired) >= 30*time.Second) {
 			t.healed++
 			kill = append(kill, v.ips...)
 			Incident("TRAP_HEAL", "%s: сбрасываю только его соединения (попытка %d из 2)", name, t.healed)
@@ -161,7 +163,18 @@ func TrapSummary() string {
 // trapNoise — реклама и счётчики: они молчат постоянно и никому не мешают (патч 128, по отчётам 24.12).
 func trapNoise(name string) bool {
 	for _, s := range []string{"amplitude", "mc.yandex", "appmetrica", "googletagmanager", "google-analytics", "doubleclick",
-		"googlesyndication", "googleadservices", "app-measurement", "crashlytics", "appsflyer", "adjust.com", "sentry.io", "edna.ru"} {
+		"googlesyndication", "googleadservices", "app-measurement", "crashlytics", "appsflyer", "adjust.com", "sentry.io", "edna.ru", "network-test", "test-gateway", "connectivitycheck"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// trapImportant — сбой, который человек замечает (патч 134): по 40 отчётам 25–26.12 большинство срабатываний
+// были на безымянных адресах и случайных серверах и только забивали автоотчёты.
+func trapImportant(name string) bool {
+	for _, s := range []string{"YouTube", "Telegram", "ChatGPT", "Claude", "Grok", "Gemini", "Supercell", "WhatsApp", "whatsapp", "DNS"} {
 		if strings.Contains(name, s) {
 			return true
 		}

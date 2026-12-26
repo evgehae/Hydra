@@ -223,21 +223,11 @@ func StartTunnel(dir string, tunFd int) string {
 	// Патч 99: при включённом TG-туннеле между TUN и движками стоит «развилка» (tgsplit.go)
 	var tunRW io.ReadWriteCloser = os.NewFile(uintptr(tunFd), "tun")
 	var split *tgSplit
-	chainText := currentChain()
-	if on, _ := currentTGTunnel(); on && chainText == "" { // при двойном VPN всё идёт внутрь него
+	if on, _ := currentTGTunnel(); on {
 		split = newTGSplit(tunRW)
 		tunRW = split.main
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if chainText != "" {
-		ch, err := hydra.StartChain(ctx, tunRW, cfg.LocalIP, chainText)
-		if err != nil {
-			cancel()
-			tunRW.Close()
-			return "двойной VPN: " + err.Error()
-		}
-		tunRW = ch
-	}
 	e := hydra.NewEngine(tunRW, cfg)
 	vpnEngine, vpnCancel = e, cancel
 	go func() {
