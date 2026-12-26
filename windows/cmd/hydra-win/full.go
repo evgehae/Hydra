@@ -179,6 +179,8 @@ func proxied(ips, real []net.IP) []net.IP {
 	return out
 }
 
+var aiOK sync.Map // какие сервисы ИИ получили прокси (для окна)
+
 // aiBypass подбирает для каждого сервиса первый Smart DNS, чей прокси открывается по TLS. Сервисы проверяются
 // одновременно, уже после подключения; allow пускает адрес мимо Гидры.
 func aiBypass(rep *reporter, on map[string]bool, allow func(string)) string {
