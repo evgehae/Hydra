@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,8 +74,28 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 		}
 		_ = acc.Save(accPath)
 	}
+	// особые подключения: свой конфиг или один из четырёх отдельных аккаунтов WARP (только WireGuard)
+	special := set.On["special"]
+	if special {
+		if conf := strings.TrimSpace(set.Conf); conf != "" {
+			if acc, err = hydra.ParseWGConfig(conf); err != nil {
+				return
+			}
+		} else {
+			slot := filepath.Join(dir, "slot_"+strconv.Itoa(set.Slot%4+1)+".json")
+			a, serr := hydra.LoadAccount(slot)
+			if serr != nil || a == nil || a.Kind != "wg" {
+				if a, err = registerAccount(rep); err != nil {
+					return
+				}
+				hydra.ApplyAmneziaClientProfile(a)
+				_ = a.Save(slot)
+			}
+			acc = a
+		}
+	}
 	var macc *hydra.Account
-	if set.On["masque"] {
+	if set.On["masque"] && !special {
 		mpath := filepath.Join(dir, "probe-masque.json")
 		a, merr := hydra.LoadAccount(mpath)
 		if merr != nil || a == nil || a.Kind == "wg" {
@@ -99,7 +120,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 			macc = nil
 		}
 	}
-	if set.On["wireguard"] {
+	if set.On["wireguard"] || special {
 		r, e := hydra.NewWGPoolRunner(wgp)
 		if e != nil {
 			err = e
@@ -111,6 +132,25 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	for _, st := range upStrategies(acc, macc) {
 		if runners[st.Transport] != nil {
 			strategies = append(strategies, st)
+		}
+	}
+	if macc != nil {
+		if ep := strings.TrimSpace(set.Endpoint); ep != "" {
+			strategies = append(hydra.CustomEndpointStrategies(ep), strategies...)
+		}
+		if sni := strings.TrimSpace(set.SNI); sni != "" { // свой SNI — для всех входов MASQUE
+			for i, st := range strategies {
+				if st.Transport != "masque" {
+					continue
+				}
+				q := map[string]string{}
+				for k, v := range st.Params {
+					q[k] = v
+				}
+				q["sni"] = sni
+				strategies[i] = hydra.Strategy{ID: st.ID + "@" + sni, Transport: st.Transport, Params: q}
+			}
+			rep.say("Свой SNI для MASQUE: %s", sni)
 		}
 	}
 	// «Сменить конфиг»: пропускаем уже отвергнутые входы

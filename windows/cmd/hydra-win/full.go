@@ -73,6 +73,15 @@ func endpointNets(list []hydra.Strategy) []string {
 			continue
 		}
 		ip := net.ParseIP(host).To4()
+		if ip == nil { // свой конфиг с именем вместо адреса: иначе туннель пойдёт сам через себя
+			if found, err := net.LookupIP(host); err == nil {
+				for _, a := range found {
+					if ip = a.To4(); ip != nil {
+						break
+					}
+				}
+			}
+		}
 		if ip == nil {
 			continue
 		}

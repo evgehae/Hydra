@@ -31,6 +31,10 @@ var page []byte
 type settings struct {
 	On     map[string]bool `json:"on"`
 	Custom string          `json:"custom"`
+	SNI      string        `json:"sni"`
+	Endpoint string        `json:"endpoint"`
+	Conf     string        `json:"conf"`
+	Slot     int           `json:"slot"`
 	avoid  map[string]bool // входы, отвергнутые кнопкой «Сменить конфиг»
 }
 
@@ -114,6 +118,9 @@ func runUI(hidden bool) (code int) {
 			return
 		}
 		busy = true
+		if n.Slot == 0 {
+			n.Slot = set.Slot
+		}
 		if n.avoid == nil {
 			n.avoid = set.avoid
 		}
@@ -295,9 +302,14 @@ func runUI(hidden bool) (code int) {
 			return
 		}
 		n := set
-		n.avoid = map[string]bool{cur.engine.Status().Strategy: true}
-		for k := range set.avoid {
-			n.avoid[k] = true
+		if set.On["special"] { // следующий слот
+			n.Slot = set.Slot%4 + 1
+			n.avoid = map[string]bool{}
+		} else {
+			n.avoid = map[string]bool{cur.engine.Status().Strategy: true}
+			for k := range set.avoid {
+				n.avoid[k] = true
+			}
 		}
 		mu.Unlock()
 		start(n)
@@ -399,15 +411,19 @@ func runUI(hidden bool) (code int) {
 			power = trayItem{"Выключить", stopNow}
 		}
 		return []trayItem{{"Открыть", show}, power, {"Настройки", func() {
-			mu.Lock()
-			moreSeq++
-			mu.Unlock()
-			show()
+			if focusWindow() { // окно уже открыто: переключаем его
+				mu.Lock()
+				moreSeq++
+				mu.Unlock()
+			} else {
+				openWindow(url + "#more")
+			}
 		}}, {}, {"Выход", quit}}
 	})
 	notify(appName, "Работает в панели возле часов. Нажми значок, чтобы открыть.")
 	go func() { // подпись значка и сообщения о подключении
 		was := ""
+		rotated := 0 // сколько слотов уже перебрали сами
 		for range time.Tick(2 * time.Second) {
 			mu.Lock()
 			state, colo := "Отключено", ""
@@ -420,7 +436,23 @@ func runUI(hidden bool) (code int) {
 					state, colo = "Подключено", st.Colo
 				}
 			}
+			var next *settings
+			if cur != nil && !busy && set.On["special"] && strings.TrimSpace(set.Conf) == "" {
+				if checks, _ := cur.checks.Load().(string); strings.Contains(checks, "✘") && rotated < 3 {
+					n := set
+					n.Slot = set.Slot%4 + 1
+					next = &n
+					rotated++
+				} else if checks != "" && !strings.Contains(checks, "✘") {
+					rotated = 0
+				}
+			}
 			mu.Unlock()
+			if next != nil {
+				rep.say("Особые подключения: TG/YT не отвечают, беру следующий слот")
+				start(*next)
+				continue
+			}
 			if state == was {
 				continue
 			}
