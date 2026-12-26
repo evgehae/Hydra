@@ -1,30 +1,63 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Гидра</title>
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WARP Claude</title>
 <style>
-body{font:15px system-ui,sans-serif;max-width:560px;margin:0 auto;padding:16px;background:#111;color:#eee}
-h3{margin:18px 0 6px;color:#8cf}label{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #333}
-input[type=checkbox]{appearance:none;width:42px;height:22px;border-radius:11px;background:#555;position:relative;cursor:pointer;flex:none}
-input[type=checkbox]:before{content:"";position:absolute;width:18px;height:18px;border-radius:9px;background:#fff;top:2px;left:2px;transition:.15s}
-input[type=checkbox]:checked{background:#2a7}input[type=checkbox]:checked:before{left:22px}
-input[type=text]{width:100%;box-sizing:border-box;padding:8px;background:#222;color:#eee;border:1px solid #444}
-button{padding:10px 18px;margin:12px 8px 0 0;border:0;border-radius:6px;background:#2a7;color:#fff;cursor:pointer}button.off{background:#a44}
-pre{background:#000;padding:8px;height:220px;overflow:auto;white-space:pre-wrap;font-size:12px}small{color:#999}
+*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:16px "Segoe UI",system-ui,sans-serif;user-select:none}
+main,section{max-width:460px;margin:0 auto}main{text-align:center;padding:8px 20px 24px}[hidden]{display:none!important}
+.bar{display:flex;justify-content:flex-end}.ic{background:none;border:0;color:#fff;font-size:30px;cursor:pointer;padding:6px}
+.logo{font-size:84px;font-weight:900;letter-spacing:-3px;line-height:1;margin-top:8px;background:linear-gradient(90deg,#ff5a36,#ff7a30,#e3301f);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#3d5afe;font-size:24px;letter-spacing:.55em;margin:6px 0 26px;padding-left:.55em}
+input[type=checkbox]{appearance:none;width:56px;height:34px;border-radius:17px;background:#34343a;position:relative;cursor:pointer;flex:none;margin:0;transition:.2s}
+input[type=checkbox]:before{content:"";position:absolute;width:26px;height:26px;border-radius:50%;background:#777;top:4px;left:4px;transition:.2s}
+input[type=checkbox]:checked{background:#2f6bff}input[type=checkbox]:checked:before{left:26px;background:#fff}
+#main{width:170px;height:86px;border-radius:43px}#main:before{width:70px;height:70px;top:8px;left:8px;background:#fff}#main:checked:before{left:92px}
+h1{font-size:30px;margin:28px 0 10px}p{font-size:19px;margin:0 auto 10px;max-width:340px}.dim{color:#999;font-size:15px}
+.next{background:none;border:0;color:#2f6bff;cursor:pointer;margin-top:14px;font-size:30px}.next span{display:block;color:#999;font-size:14px}
+.ok{color:#4caf50;margin:14px 0;min-height:20px}.card{background:#1e1e1e;border-radius:18px;padding:14px 18px;text-align:left}.card small{display:block;color:#aaa;margin-top:4px}
+header{display:flex;align-items:center;gap:20px;background:#1e1e1e;padding:12px 16px;font-size:22px;position:sticky;top:0;z-index:1}
+h3{color:#aaa;font-size:13px;text-transform:uppercase;margin:0;padding:22px 18px 10px}
+label{display:flex;justify-content:space-between;align-items:center;gap:14px;background:#1e1e1e;border-bottom:1px solid #2c2c2c;padding:16px 18px;cursor:pointer}label small{display:block;color:#999;font-size:13px;margin-top:3px}
+#cu{width:100%;background:#1e1e1e;color:#fff;border:0;padding:16px 18px;font:inherit}
+pre{background:#111;padding:10px 18px;height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;user-select:text;margin:0}
 </style>
-<b id="st">…</b><div><button onclick="go()">Включить / применить</button><button class="off" onclick="post('stop')">Выключить</button></div>
+<main id="home">
+<div class="bar"><button class="ic" onclick="view(1)">☰</button></div>
+<div class="logo">WARP</div><div class="sub">CLAUDE</div>
+<input type="checkbox" id="main" aria-label="Подключить">
+<h1 id="title">Отключено</h1><p id="text">Ваше интернет-подключение <b>не конфиденциально</b>.</p>
+<div class="dim" id="where"></div>
+<button class="next" id="next" onclick="post('next')" hidden>⟳<span>Сменить конфиг</span></button>
+<div class="ok" id="line"></div>
+<div class="card" id="aicard" hidden>Обход ИИ<small id="ai"></small></div>
+</main>
+<section id="more" hidden>
+<header><button class="ic" onclick="view(0)">←</button>Дополнительно</header>
 <div id="c"></div>
-<h3>Свои программы</h3><input type="text" id="cu" placeholder="game.exe, app.exe"><small>Имя как в Диспетчере задач, через запятую.</small>
-<h3>Журнал</h3><pre id="log"></pre><small id="rep"></small>
+<h3>Свои программы</h3><input type="text" id="cu" placeholder="game.exe, app.exe">
+<h3>Журнал</h3><pre id="log"></pre><p class="dim" id="rep" style="padding:8px 18px"></p>
+</section>
 <script>
-const G=[["Режим",[["all","Весь интернет (остальные выборы ниже, кроме ИИ, не нужны)"]]],
-["Сервисы",[["telegram","Telegram"],["youtube","YouTube (и Google)"],["meta","Instagram, WhatsApp, Facebook"],["discord","Discord"]]],
+const G=[["Режим",[["all","Весь интернет","Все программы идут через Гидру"]]],
+["Сервисы",[["telegram","Telegram"],["youtube","YouTube","Вместе с другими сервисами Google"],["meta","Instagram, WhatsApp, Facebook"],["discord","Discord"]]],
 ["Приложения (опытное)",[["app:chrome.exe","Chrome"],["app:msedge.exe","Edge"],["app:firefox.exe","Firefox"],["app:browser.exe","Яндекс Браузер"],["app:Telegram.exe","Telegram Desktop"],["app:Discord.exe","Discord"]]],
-["Обход ИИ",[["ai_ChatGPT","ChatGPT"],["ai_Claude","Claude"],["ai_Gemini","Gemini"],["ai_Grok","Grok"]]],
-["Подключение",[["masque","MASQUE"],["wireguard","WireGuard"],["check","Проверять сервисы и менять вход"]]]];
-const k=location.search;let loaded=false;
-for(const[h,l]of G){c.insertAdjacentHTML('beforeend','<h3>'+h+'</h3>');for(const[id,t]of l)c.insertAdjacentHTML('beforeend','<label>'+t+'<input type="checkbox" data-id="'+id+'"></label>')}
+["DNS и обход ИИ",[["ai_ChatGPT","ChatGPT"],["ai_Claude","Claude"],["ai_Gemini","Gemini"],["ai_Grok","Grok"]]],
+["Подключение",[["masque","MASQUE"],["wireguard","WireGuard"],["check","Автолечение туннеля","Если сервисы не отвечают, Гидра меняет вход"]]]];
+const $=id=>document.getElementById(id),k=location.search;let loaded=false,hold=0;
+for(const[h,l]of G){$('c').insertAdjacentHTML('beforeend','<h3>'+h+'</h3>');for(const[id,t,d]of l)$('c').insertAdjacentHTML('beforeend','<label><span>'+t+(d?'<small>'+d+'</small>':'')+'</span><input type="checkbox" data-id="'+id+'"></label>')}
 const boxes=()=>document.querySelectorAll('[data-id]');
-function post(p,b){fetch('/'+p+k,{method:'POST',body:b})}
-function go(){const on={};boxes().forEach(x=>on[x.dataset.id]=x.checked);post('start',JSON.stringify({on,custom:cu.value}))}
-async function poll(){try{const s=await(await fetch('/state'+k)).json();st.textContent=s.status;log.textContent=s.log;log.scrollTop=1e9;rep.textContent='Отчёт: '+s.report;
-if(!loaded){boxes().forEach(x=>x.checked=!!s.settings.on[x.dataset.id]);cu.value=s.settings.custom||'';loaded=true}}catch(e){st.textContent='программа закрыта'}setTimeout(poll,1000)}
+function post(p,b){return fetch('/'+p+k,{method:'POST',body:b})}
+function apply(){const on={};boxes().forEach(x=>on[x.dataset.id]=x.checked);hold=Date.now()+1500;return post('start',JSON.stringify({on,custom:$('cu').value}))}
+let running=false,dirty=false;
+$('main').onchange=e=>{hold=Date.now()+1500;e.target.checked?apply():post('stop')};
+$('more').onchange=()=>dirty=true;
+function view(n){$('home').hidden=!!n;$('more').hidden=!n;if(!n&&dirty&&running)apply();dirty=false;scrollTo(0,0)}
+async function poll(){try{const s=await(await fetch('/state'+k)).json(),i=s.info;running=s.running||i.busy;
+if(!loaded){boxes().forEach(x=>x.checked=!!s.settings.on[x.dataset.id]);$('cu').value=s.settings.custom||'';loaded=true}
+if(Date.now()>hold){$('main').checked=running;
+$('title').textContent=i.up?'Подключено':running?'Подключение…':'Отключено';
+$('text').innerHTML='Ваше интернет-подключение '+(i.up?'конфиденциально.':'<b>не конфиденциально</b>.');
+$('where').textContent=i.up?[i.colo,i.ms+' мс'].join(' · '):'';$('next').hidden=!i.up;
+$('line').textContent=i.up?'● '+[i.via.startsWith('wg/')?'WireGuard':'MASQUE',i.checks||'проверяю сервисы…'].join(' · '):'';
+$('aicard').hidden=!(i.ai&&i.ai.length);$('ai').textContent=(i.ai||[]).map(a=>a+' ✔').join(' · ')}
+const l=$('log'),end=l.scrollTop+l.clientHeight>=l.scrollHeight-20;if(l.textContent!==s.log){l.textContent=s.log;if(end)l.scrollTop=l.scrollHeight}
+$('rep').textContent='Отчёт: '+s.report}catch(e){$('title').textContent='Программа закрыта'}setTimeout(poll,1000)}
 poll();
 </script>

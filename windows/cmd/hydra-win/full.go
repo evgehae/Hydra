@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	hydra "hydra/core"
@@ -180,7 +181,12 @@ func proxied(ips, real []net.IP) []net.IP {
 
 // aiBypass подбирает для каждого сервиса первый Smart DNS, чей прокси открывается по TLS. Вызывать ДО маршрутов Гидры.
 // Возвращает карту для ядра и адреса прокси (их надо пустить напрямую).
+var aiOK sync.Map // какие сервисы ИИ получили прокси (для окна)
+
 func aiBypass(rep *reporter, on map[string]bool) (string, []string) {
+	for _, svc := range aiServices {
+		aiOK.Delete(svc.name)
+	}
 	var text strings.Builder
 	direct := map[string]bool{}
 	for _, svc := range aiServices {
@@ -207,6 +213,9 @@ func aiBypass(rep *reporter, on map[string]bool) (string, []string) {
 				}
 				rep.say("   %s: прокси найден через %s (доменов %d)", svc.name, p.name, n)
 				found = n > 0
+				if found {
+					aiOK.Store(svc.name, true)
+				}
 				break
 			}
 			if found {

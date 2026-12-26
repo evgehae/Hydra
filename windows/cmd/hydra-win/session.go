@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	hydra "hydra/core"
@@ -32,6 +33,7 @@ type session struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	undo   []func()
+	checks atomic.Value // "TG ✔ · YT ✔"
 }
 
 func (s *session) stop() {
@@ -108,6 +110,16 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 		if runners[st.Transport] != nil {
 			strategies = append(strategies, st)
 		}
+	}
+	// «Сменить конфиг»: пропускаем уже отвергнутые входы
+	var fresh []hydra.Strategy
+	for _, st := range strategies {
+		if !set.avoid[st.ID] {
+			fresh = append(fresh, st)
+		}
+	}
+	if len(fresh) > 0 {
+		strategies = fresh
 	}
 	if len(strategies) == 0 {
 		err = errors.New("включи хотя бы один протокол: MASQUE или WireGuard")
@@ -208,6 +220,21 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	go func() {
 		defer close(done)
 		e.Run(ctx)
+	}()
+	sess := s
+	go func() { // один раз после подключения: отвечают ли Telegram и YouTube
+		for i := 0; i < 60 && ctx.Err() == nil; i++ {
+			if e.Status().State == "up" {
+				ck, stopCk := context.WithTimeout(ctx, 40*time.Second)
+				defer stopCk()
+				yt, tg := parseChecks(e.ServiceCheck(ck))
+				if ctx.Err() == nil {
+					sess.checks.Store("TG " + word(tg) + " · YT " + word(yt))
+				}
+				return
+			}
+			time.Sleep(time.Second)
+		}
 	}()
 	if !full {
 		var apps []string

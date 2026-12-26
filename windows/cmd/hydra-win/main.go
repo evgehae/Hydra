@@ -25,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.3.0 (окно с переключателями)"
+const version = "0.4.0 (окно как в Android)"
 
 func main() {
 	setUTF8Console()

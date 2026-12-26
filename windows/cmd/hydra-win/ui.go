@@ -29,6 +29,7 @@ var page []byte
 type settings struct {
 	On     map[string]bool `json:"on"`
 	Custom string          `json:"custom"`
+	avoid  map[string]bool // входы, отвергнутые кнопкой «Сменить конфиг»
 }
 
 func runUI() int {
@@ -80,6 +81,9 @@ func runUI() int {
 			return
 		}
 		busy = true
+		if n.avoid == nil {
+			n.avoid = set.avoid
+		}
 		old := cur
 		cur = nil
 		set = n
@@ -155,19 +159,49 @@ func runUI() int {
 			status = e.State + " " + e.Strategy + " " + e.Colo + " · ↓" + kb(rx) + " ↑" + kb(tx)
 		}
 		running := cur != nil
+		info := map[string]any{"busy": busy}
+		if cur != nil {
+			e := cur.engine.Status()
+			info["up"] = e.State == "up"
+			info["colo"] = e.Colo
+			info["ms"] = e.RTT.Milliseconds()
+			info["via"] = e.Strategy
+			info["checks"], _ = cur.checks.Load().(string)
+		}
+		var ai []string
+		for _, s := range aiServices {
+			if _, ok := aiOK.Load(s.name); ok && running {
+				ai = append(ai, s.name)
+			}
+		}
+		info["ai"] = ai
 		mu.Unlock()
 		text := logText()
 		if len(text) > 6000 {
 			text = text[len(text)-6000:]
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "running": running, "settings": st, "log": text, "report": report})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "running": running, "settings": st, "log": text, "report": report, "info": info})
 	}))
 	mux.HandleFunc("/start", guard(func(w http.ResponseWriter, r *http.Request) {
 		var n settings
 		if r.Method == http.MethodPost && json.NewDecoder(r.Body).Decode(&n) == nil && n.On != nil {
 			start(n)
 		}
+	}))
+	mux.HandleFunc("/next", guard(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if r.Method != http.MethodPost || busy || cur == nil {
+			mu.Unlock()
+			return
+		}
+		n := set
+		n.avoid = map[string]bool{cur.engine.Status().Strategy: true}
+		for k := range set.avoid {
+			n.avoid[k] = true
+		}
+		mu.Unlock()
+		start(n)
 	}))
 	mux.HandleFunc("/stop", guard(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -206,7 +240,7 @@ func runUI() int {
 func openWindow(url string) {
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
 		edge := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
-		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size=620,860").Start() == nil {
+		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size=430,820").Start() == nil {
 			return
 		}
 	}
