@@ -47,10 +47,14 @@ private fun buildSessions(journal: List<String>): List<Sess> {
     for (l in journal) {
         val ts = tsOf(l) ?: continue
         when {
-            l.contains("служба: команда app.hydra.action.START") || l.contains("служба: команда app.hydra.action.RESET") ||
+            // Патч 135: RESET — это не запуск, а конец прошлого: следом идёт START. Раньше каждый RESET
+            // выглядел отдельным запуском «НЕ ПОДКЛЮЧИЛСЯ» (26.12: «не подключились — 12»).
+            l.contains("служба: команда app.hydra.action.RESET") ->
+                cur?.let { if (it.endTs == null) { it.endTs = ts; it.endCause = "→ RESET" } }
+            l.contains("служба: команда app.hydra.action.START") ||
                 l.contains("служба: команда перезапуск системой") -> {
-                cur?.let { if (it.endTs == null) { it.endTs = ts; it.endCause = if (l.contains("RESET")) "→ RESET" else "→ новый START" } }
-                cur = Sess(ts, l, if (l.contains("RESET")) "RESET" else "START").also { res.add(it) }
+                cur?.let { if (it.endTs == null) { it.endTs = ts; it.endCause = "→ новый START" } }
+                cur = Sess(ts, l, "START").also { res.add(it) }
                 userStop = false; planned = false
             }
             l.contains("👤 выключено пользователем") -> userStop = true
@@ -64,14 +68,14 @@ private fun buildSessions(journal: List<String>): List<Sess> {
             }
             l.contains("прошлая сессия оборвалась") -> cur?.let { if (it.endTs == null) { it.endTs = ts; it.endCause = "ПРОЦЕСС УБИТ/ВЫЛЕТ" } }
             l.contains("✔ подключено за") -> cur?.let {
-                if (it.connTs == null) {
+                if (it.connTs == null && it.endTs == null) {
                     it.connTs = ts
                     it.connText = l.substringAfter("✔ подключено за").trim().take(90)
                 }
             }
             l.contains("HEALTH_CHECK_OK") || l.contains("HEALTH_CHECK_FAILED") || l.contains("🔎 сервисы через туннель:") ->
                 cur?.let {
-                    if (it.healthTs == null && it.connTs != null) {
+                    if (it.healthTs == null && it.connTs != null && it.endTs == null) { // проверка после конца сессии не её
                         it.healthTs = ts
                         val ok = !l.contains("FAILED")
                         val n = Regex("""Доступно\s+(\d+)\s+из\s+(\d+)""").find(l)?.value ?: ""

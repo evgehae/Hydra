@@ -72,6 +72,7 @@ fun HomeScreen(
     onAdvanced: () -> Unit,
     onDiag: () -> Unit,
     onSpecialWarp: () -> Unit = {},
+    onLook: () -> Unit = {},
 ) {
     ReportConsentDialog() // патч 120
     val ctx = LocalContext.current
@@ -142,7 +143,7 @@ fun HomeScreen(
         else -> stringResource(R.string.home_not_private)
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // три полоски справа сверху: «Дополнительно» и «Диагностика»
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
             Box {
@@ -155,6 +156,10 @@ fun HomeScreen(
                         onClick = { menu = false; onAdvanced() }
                     )
                     DropdownMenuItem(
+                        text = { Text("Оформление") },
+                        onClick = { menu = false; onLook() }
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.menu_diag)) },
                         onClick = { menu = false; onDiag() }
                     )
@@ -162,7 +167,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.weight(0.45f))
+        Spacer(Modifier.height(24.dp))
         // «WARP» крупными огненно-красными буквами, под ним синим «CLAUDE» поменьше
         Text(
             "WARP",
@@ -184,7 +189,7 @@ fun HomeScreen(
             letterSpacing = 8.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.weight(0.40f))
+        Spacer(Modifier.height(36.dp))
 
         BigToggle(on = up, busy = busy, onClick = onTap)
 
@@ -216,7 +221,7 @@ fun HomeScreen(
                 )
             }
         }
-        if (up && vpn.colo.isNotEmpty()) {
+        if (up && vpn.colo.isNotEmpty() && Look.shows("colo")) {
             Spacer(Modifier.height(10.dp))
             Text(
                 coloLabel(vpn.colo) + " · " + stringResource(R.string.diag_ms, vpn.rttMs),
@@ -226,7 +231,7 @@ fun HomeScreen(
         }
 
         // Патч 50: быстрая смена конфига / стратегии
-        if (up) {
+        if (up && Look.shows("switch")) {
             Spacer(Modifier.height(12.dp))
             IconButton(onClick = {
                 val pool = warpPool
@@ -251,7 +256,7 @@ fun HomeScreen(
         }
 
         // Патч 63: статус TG/YT — и в особом, и в обычном режиме (раньше в особом только YouTube, в обычном — пусто)
-        run {
+        if (Look.shows("services")) {
             Spacer(Modifier.height(14.dp))
             val svcAgeMin = if (prefs.lastSvcAt > 0L)
                 ((System.currentTimeMillis() - prefs.lastSvcAt) / 60_000L).coerceAtLeast(0)
@@ -450,11 +455,15 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
             TgTunnelStatusRow()
         }
-        if (prefs.aiDnsEnabled) {
+        if (prefs.aiDnsEnabled && Look.shows("ai")) {
             Spacer(Modifier.height(16.dp))
             AiStatusRow(prefs, vpn.active)
         }
-        Spacer(Modifier.weight(3.2f))
+        if (up && Look.shows("meters")) {
+            Spacer(Modifier.height(12.dp))
+            MetersPanel(vpn.rttMs)
+        }
+        Spacer(Modifier.height(32.dp))
     }
     wlText?.let { t ->
 
@@ -533,18 +542,28 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
     val right = on || busy
     val offset by animateDpAsState(if (right) 74.dp else 0.dp, label = "thumb")
     val track = when {
-        on -> Color(0xFF2F6BFF)
+        on -> Look.accentColor
         busy -> Color(0xFFE8A317)
         else -> Color(0xFF1E1E1E)
     }
+    if (Look.toggle == "power") {
+        Box(
+            Modifier.size(128.dp).clip(CircleShape).background(track).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(if (on) "ВКЛ" else if (busy) "…" else "ВЫКЛ", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
+        return
+    }
+    val square = Look.toggle == "square"
     Box(
         Modifier
             .size(width = 150.dp, height = 76.dp)
-            .clip(RoundedCornerShape(38.dp))
+            .clip(RoundedCornerShape(if (square) 16.dp else 38.dp))
             .background(track)
             .clickable(onClick = onClick)
             .padding(7.dp)
     ) {
-        Box(Modifier.offset(x = offset).size(62.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.offset(x = offset).size(62.dp).clip(RoundedCornerShape(if (square) 12.dp else 31.dp)).background(Color.White))
     }
 }

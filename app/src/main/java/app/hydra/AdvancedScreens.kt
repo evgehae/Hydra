@@ -230,6 +230,14 @@ fun AdvancedScreen(
         SectionLabel(stringResource(R.string.adv_sec_apps))
         RowDivider()
         SettingRow(stringResource(R.string.conn_apps), onClick = onApps)
+        var ruDirect by remember { mutableStateOf(prefs.ruDirect) }
+        SettingSwitchRow(
+            "Российские приложения напрямую",
+            subtitle = if (prefs.splitOnlySelected) "Сейчас в VPN только выбранные: остальные и так идут напрямую"
+            else "Госуслуги, банки, Яндекс, маркетплейсы — мимо туннеля. Действует после переподключения. Наличие VPN от них не скрывает",
+            checked = ruDirect,
+            onChange = { ruDirect = it; prefs.ruDirect = it },
+        )
         SettingRow(stringResource(R.string.conn_routes), onClick = onRoutes)
         SettingRow("DNS и обход ИИ", subtitle = "Smart DNS для ChatGPT/Claude/Grok/Gemini + свой DNS туннеля", onClick = onAiDns)
 
@@ -832,12 +840,18 @@ fun AdvancedScreen(
             )
         }
         "speed" -> {
-            val report = try { mobile.Mobile.speedTest() } catch (e: Throwable) { e.message ?: "error" }
-            TextDialog(
-                stringResource(R.string.speed_test), report, "",
-                onDismiss = { dlg = "" },
-                onApply = { dlg = "" },
-                onReset = { dlg = "" }
+            // патч 136: было поле ввода в одну строку с «Применить», отчёт не читался; пробы шли в главном потоке
+            var report by remember { mutableStateOf("Проверяю…") }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try { mobile.Mobile.speedTest() } catch (e: Throwable) { e.message ?: "error" }
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { dlg = "" },
+                title = { Text(stringResource(R.string.speed_test)) },
+                text = { Text(report) },
+                confirmButton = { TextButton(onClick = { dlg = "" }) { Text(stringResource(R.string.btn_ok)) } }
             )
         }
 

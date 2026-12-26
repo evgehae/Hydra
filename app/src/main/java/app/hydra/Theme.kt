@@ -60,13 +60,27 @@ private val HydraColors = darkColorScheme(
 /** Гидра всегда тёмная: неон на карбоне. */
 @Composable
 fun HydraTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = HydraColors, content = content)
+    val accent = Look.accentColor
+    val family = Look.family
+    val t = androidx.compose.material3.Typography()
+    MaterialTheme(
+        colorScheme = HydraColors.copy(primary = accent),
+        typography = t.copy(
+            headlineLarge = t.headlineLarge.copy(fontFamily = family), headlineMedium = t.headlineMedium.copy(fontFamily = family),
+            headlineSmall = t.headlineSmall.copy(fontFamily = family), titleLarge = t.titleLarge.copy(fontFamily = family),
+            titleMedium = t.titleMedium.copy(fontFamily = family), titleSmall = t.titleSmall.copy(fontFamily = family),
+            bodyLarge = t.bodyLarge.copy(fontFamily = family), bodyMedium = t.bodyMedium.copy(fontFamily = family),
+            bodySmall = t.bodySmall.copy(fontFamily = family), labelLarge = t.labelLarge.copy(fontFamily = family),
+            labelMedium = t.labelMedium.copy(fontFamily = family), labelSmall = t.labelSmall.copy(fontFamily = family),
+        ),
+        content = content,
+    )
 }
 
-/** Фон приложения: чистый чёрный, как у 1.1.1.1. */
+/** Фон приложения: по выбору в «Оформлении», по умолчанию чёрный. */
 @Composable
 fun HydraBackground(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black)) { content() }
+    Box(Modifier.fillMaxSize().background(Look.brush)) { content() }
 }
 
 /** Заголовок экрана: обычный жирный белый текст (имя оставлено для совместимости). */

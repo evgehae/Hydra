@@ -50,6 +50,19 @@ type tgGood struct {
 	Strat string `json:"strat"`
 	Colo  string `json:"colo,omitempty"`
 	At    int64  `json:"at,omitempty"`
+	Weak  bool   `json:"weak,omitempty"` // патч 135: вход прошёл не все проверки Telegram или очень медленный
+}
+
+// tgWeak: вход прошёл не все проверки Telegram. Пинг не в счёт: на МТС рабочий HKG бывает и медленнее 600 мс (патч 137).
+func tgWeak(dc string) bool { return strings.Contains(dc, "✘") }
+
+// tgFullKeep — столько полноценный вход защищён от замены неполным: редкий FRA не должен навсегда вытеснить HKG.
+const tgFullKeep = 12 * time.Hour
+
+// hasFullGood — для сети недавно запомнен полноценный вход.
+func (st *tgState) hasFullGood(net string) bool {
+	g, ok := st.Good[net]
+	return ok && g.Strat != "" && !g.Weak && time.Since(time.Unix(g.At, 0)) < tgFullKeep
 }
 
 type tgState struct {
@@ -724,12 +737,15 @@ func (m *tgMgr) accept(id string, port *splitPort, s hydra.Status) {
 	m.mainEng().SetServiceGate(false) // основной туннель за Telegram больше не отвечает: не банить из-за него дата-центры
 	tgStateMu.Lock()
 	st := tgLoadStateLocked(m.dir)
-	st.GoodAcc, st.GoodStrat = id, s.Strategy
 	if st.Good == nil {
 		st.Good = map[string]tgGood{}
 	}
-	st.Good[currentNetKey()] = tgGood{Acc: id, Strat: s.Strategy, Colo: s.Colo, At: time.Now().Unix()}
-	tgPruneGood(st)
+	// патч 135: слабый вход не вытесняет запомненный полноценный
+	if weak := tgWeak(m.dcNow()); !weak || !st.hasFullGood(currentNetKey()) {
+		st.GoodAcc, st.GoodStrat = id, s.Strategy
+		st.Good[currentNetKey()] = tgGood{Acc: id, Strat: s.Strategy, Colo: s.Colo, At: time.Now().Unix(), Weak: weak}
+		tgPruneGood(st)
+	}
 	if st.Fails != nil {
 		delete(st.Fails, id)
 	}

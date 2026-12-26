@@ -78,7 +78,7 @@ func trapCheck(groups map[string]*trapGroup, dnsSilent, dnsOK int, state string)
 		}
 		switch {
 		case v != nil && v.live > 0:
-			if !t.fired.IsZero() && t.stuck > 0 {
+			if !t.fired.IsZero() && t.stuck > 0 && trapImportant(name) {
 				Incident("TRAP_OK", "%s снова отвечает, не отвечал около %d с, сбросов соединений: %d", name, int(now.Sub(t.since).Seconds()), t.healed)
 			}
 			delete(trapMap, name)
@@ -101,11 +101,14 @@ func trapCheck(groups map[string]*trapGroup, dnsSilent, dnsOK int, state string)
 		if strings.HasPrefix(name, "адрес ") || v.stuck < 2 {
 			need = 3
 		}
+		// патч 135: незаметные адреса (счётчики, случайные серверы) не пишем и не лечим вовсе: по отчёту 26.12
+		// один network-lc.ru занимал почти весь хвост инцидентов и вытеснял настоящие сбои
+		if !trapImportant(name) {
+			continue
+		}
 		if t.stuck >= need && now.Sub(t.fired) > 10*time.Minute {
 			t.fired, t.healed = now, 0
-			if trapImportant(name) {
-				trapCount.Add(1) // только это отправляет автоотчёт
-			}
+			trapCount.Add(1)
 			Incident("TRAP", "не отвечает: %s · адресов без ответа %d · %s\n%s", name, v.stuck, state, FlightLog(4))
 		}
 		// лечим только этот сервис: сброс сразу и ещё раз через полминуты, если не помогло
@@ -174,7 +177,8 @@ func trapNoise(name string) bool {
 // trapImportant — сбой, который человек замечает (патч 134): по 40 отчётам 25–26.12 большинство срабатываний
 // были на безымянных адресах и случайных серверах и только забивали автоотчёты.
 func trapImportant(name string) bool {
-	for _, s := range []string{"YouTube", "Telegram", "ChatGPT", "Claude", "Grok", "Gemini", "Supercell", "WhatsApp", "whatsapp", "DNS"} {
+	for _, s := range []string{"YouTube", "Telegram", "ChatGPT", "Claude", "Grok", "Gemini", "Supercell", "WhatsApp", "whatsapp", "DNS",
+		"discord", "Discord", "instagram", "Instagram", "4pda", "4PDA"} {
 		if strings.Contains(name, s) {
 			return true
 		}

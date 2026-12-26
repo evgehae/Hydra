@@ -237,6 +237,11 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putInt("strat_poll_min", v.coerceIn(0, 30)).apply() }
 
     /** Проверка YouTube (media-check: TLS-данные до googlevideo/ytimg) после подключения и в самолечении. Патч 39: включена по умолчанию везде. */
+    /** Патч 136: российские приложения мимо туннеля (только в режиме «все приложения»). */
+    var ruDirect: Boolean
+        get() = sp.getBoolean("ru_direct", false)
+        set(v) { sp.edit().putBoolean("ru_direct", v).apply() }
+
     var ytGate: Boolean
         get() = sp.getBoolean("yt_gate", true)
         set(v) { sp.edit().putBoolean("yt_gate", v).apply() }

@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         }
         val prefs = Prefs(this)
         prefs.migrate()
+        Look.load(this)
         setContent {
             HydraTheme {
                 HydraBackground {
@@ -85,7 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Dest { Home, Advanced, Dns, Routes, Apps, Diag, Errors, Journal, AiDns, SpecialWarp }
+enum class Dest { Home, Advanced, Dns, Routes, Apps, Diag, Errors, Journal, AiDns, SpecialWarp, Look }
 
 @Composable
 fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
@@ -162,7 +163,7 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         when (stack.last()) {
-            Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) })
+            Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) }, onLook = { go(Dest.Look) })
             Dest.SpecialWarp -> SpecialWarpScreen(
                 prefs = prefs,
                 pool = warpPool,
@@ -190,6 +191,7 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
             Dest.Errors -> ErrorsScreen(onBack = { back() })
             Dest.Journal -> JournalScreen(onBack = { back() })
             Dest.AiDns -> AiDnsScreen(prefs, vpn, onBack = { back() })
+            Dest.Look -> LookScreen(onBack = { back() })
         }
     }
 }

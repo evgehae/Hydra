@@ -750,6 +750,7 @@ class HydraVpnService : VpnService() {
         }
 
         val apps = prefs.splitApps
+        val ru = if (!prefs.splitOnlySelected && prefs.ruDirect) RuDirect.packages(this) else emptyList()
         if (prefs.splitOnlySelected) {
             var any = false
             for (p in apps) {
@@ -765,7 +766,7 @@ class HydraVpnService : VpnService() {
                 return
             }
         } else {
-            for (p in apps) {
+            for (p in (apps + ru).distinct()) {
                 try {
                     b.addDisallowedApplication(p)
                 } catch (e: Exception) {
@@ -780,7 +781,7 @@ class HydraVpnService : VpnService() {
         // Патч 54: если DNS / split / маршруты / IPv6 изменились — пересоздаём TUN (раньше старый интерфейс переиспользовался)
         val sig = listOf(prefs.splitOnlySelected, prefs.splitApps.sorted().joinToString(","), prefs.excludedRoutes,
             prefs.customDnsOn, prefs.customDns, prefs.ipv6, Ext.wantV6(this), v6.isNotEmpty(),
-            (try { AiDns.proxyRoutes(this).sorted().joinToString(",") } catch (_: Throwable) { "" })).joinToString("|") // Патч 55: + маршруты ИИ, без «плавающего» числа DNS
+            (try { AiDns.proxyRoutes(this).sorted().joinToString(",") } catch (_: Throwable) { "" }), ru.joinToString(",")).joinToString("|") // Патч 55: + маршруты ИИ, без «плавающего» числа DNS
         if (tunPfd != null && sig != tunSig) {
             jlog("служба: настройки TUN изменились — пересоздаю интерфейс")
             closeTun()
@@ -815,7 +816,7 @@ class HydraVpnService : VpnService() {
         if (prefs.useRoot) {
             // Патч 54: root-команды — в фоне (раньше блокировали главный поток); kill-switch без жёсткого tun0 и с исключением самой Гидры
             val splitOnly = prefs.splitOnlySelected
-            val exApps = prefs.splitApps.toList()
+            val exApps = (prefs.splitApps.toList() + ru).distinct()
             val exDsts = (prefs.excludedRoutes.split(',', ';', ' ', '\n').map { it.trim() } +
                 (try { AiDns.proxyRoutes(this) } catch (_: Throwable) { emptyList() }))
                 .filter { it.matches(Regex("[0-9a-fA-F:./]+")) }.distinct()
