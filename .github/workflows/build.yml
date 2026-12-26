@@ -2,7 +2,7 @@ name: build-apk
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', '**.txt', 'LICENSE', 'NOTICE', '.gitignore']
+    paths-ignore: ['windows/**', '.github/workflows/windows.yml', '**.md', '**.txt', 'LICENSE', 'NOTICE', '.gitignore']
   workflow_dispatch:
 concurrency:
   group: build-apk-${{ github.ref }}
