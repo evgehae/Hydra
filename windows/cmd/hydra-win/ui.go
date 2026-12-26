@@ -87,7 +87,7 @@ func runUI(hidden bool) (code int) {
 	reports := filepath.Join(dir, "reports")
 	_ = os.MkdirAll(reports, 0o755)
 
-	set := settings{On: map[string]bool{"telegram": true, "youtube": true, "masque": true, "wireguard": true, "check": true,
+	set := settings{On: map[string]bool{"telegram": true, "youtube": true, "masque": true, "wireguard": true, "check": true, "speed": true,
 		"ai_ChatGPT": true, "ai_Claude": true, "ai_Gemini": true, "ai_Grok": true}}
 	setPath := filepath.Join(dir, "settings.json")
 	if b, err := os.ReadFile(setPath); err == nil {
@@ -188,6 +188,29 @@ func runUI(hidden bool) (code int) {
 			mu.Unlock()
 		}
 	}()
+	var speed float64 // последний замер, Мбит/с
+	go func() {
+		var next time.Time
+		for range time.Tick(time.Second) {
+			mu.Lock()
+			if cur == nil {
+				speed, next = 0, time.Time{}
+			}
+			on := cur != nil && !busy && set.On["speed"] && cur.engine.Status().State == "up"
+			mu.Unlock()
+			if !on || time.Now().Before(next) {
+				continue
+			}
+			next = time.Now().Add(5 * time.Minute)
+			if v := measureSpeed(); v > 0 {
+				mu.Lock()
+				speed = v
+				mu.Unlock()
+				rep.say("%s  скорость: %.1f Мбит/с", time.Now().Format("15:04:05"), v)
+			}
+		}
+	}()
+	var moreSeq int // «Настройки» из трея
 	auto := autostartOn()
 	var quit func()
 
@@ -230,6 +253,7 @@ func runUI(hidden bool) (code int) {
 			info["via"] = e.Strategy
 			info["checks"], _ = cur.checks.Load().(string)
 			info["rx"], info["tx"] = cur.engine.Traffic()
+			info["speed"] = speed
 			lost := 0
 			for _, p := range pings {
 				if p < 0 {
@@ -248,6 +272,7 @@ func runUI(hidden bool) (code int) {
 			}
 		}
 		info["ai"] = ai
+		info["more"] = moreSeq
 		info["auto"], info["console"] = auto, consoleShown
 		mu.Unlock()
 		text := logText()
@@ -318,6 +343,7 @@ func runUI(hidden bool) (code int) {
 			time.Sleep(time.Second)
 		}
 		stopNow()
+		trayRemove()
 		_ = os.Remove(urlFile())
 		os.Exit(0)
 	}
@@ -354,6 +380,60 @@ func runUI(hidden bool) (code int) {
 		openWindow(url)
 	}
 
+	show := func() {
+		if !focusWindow() {
+			openWindow(url)
+		}
+	}
+	startTray(show, func() []trayItem {
+		mu.Lock()
+		on := cur != nil || busy
+		mu.Unlock()
+		power := trayItem{"Включить", func() {
+			mu.Lock()
+			n := set
+			mu.Unlock()
+			start(n)
+		}}
+		if on {
+			power = trayItem{"Выключить", stopNow}
+		}
+		return []trayItem{{"Открыть", show}, power, {"Настройки", func() {
+			mu.Lock()
+			moreSeq++
+			mu.Unlock()
+			show()
+		}}, {}, {"Выход", quit}}
+	})
+	notify(appName, "Работает в панели возле часов. Нажми значок, чтобы открыть.")
+	go func() { // подпись значка и сообщения о подключении
+		was := ""
+		for range time.Tick(2 * time.Second) {
+			mu.Lock()
+			state, colo := "Отключено", ""
+			if busy {
+				state = "Подключение…"
+			} else if cur != nil {
+				st := cur.engine.Status()
+				state = "Подключение…"
+				if st.State == "up" {
+					state, colo = "Подключено", st.Colo
+				}
+			}
+			mu.Unlock()
+			if state == was {
+				continue
+			}
+			trayTip(appName + ": " + state)
+			if state == "Подключено" {
+				notify(appName, "Подключено · "+colo)
+			} else if state == "Отключено" && was != "" {
+				notify(appName, "Отключено")
+			}
+			was = state
+		}
+	}()
+
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	tick := time.NewTicker(5 * time.Second)
@@ -363,6 +443,7 @@ func runUI(hidden bool) (code int) {
 		case <-sig:
 			save()
 			stopNow()
+			trayRemove()
 			return 0
 		case <-tick.C:
 			save()

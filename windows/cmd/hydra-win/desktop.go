@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 //go:embed wintun.dll
@@ -103,6 +105,7 @@ func install(exe string) (bool, error) {
 		return false, err
 	}
 	_ = powershell("$w=New-Object -ComObject WScript.Shell; foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){$l=$w.CreateShortcut((Join-Path $d '" + appName + ".lnk')); $l.TargetPath=" + psq(target) + "; $l.WorkingDirectory=" + psq(dir) + "; $l.Save()}")
+	register(target)
 	return true, exec.Command(target, "up").Start()
 }
 
@@ -117,10 +120,60 @@ func setAutostart(on bool) error {
 	if err != nil {
 		return err
 	}
+	return autostartTask(exe)
+}
+
+func autostartTask(exe string) error {
 	return powershell(`$u="$env:USERDOMAIN\$env:USERNAME"; ` +
 		"$a=New-ScheduledTaskAction -Execute " + psq(exe) + " -Argument 'up --hidden'; " +
 		"$t=New-ScheduledTaskTrigger -AtLogOn -User $u; " +
 		"$p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest; " +
 		"$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); " +
 		"Register-ScheduledTask -TaskName '" + appName + "' -Action $a -Trigger $t -Principal $p -Settings $s -Force")
+}
+
+const uninstallKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WARPClaude`
+
+// register — запись в «Приложения и возможности», чтобы программу можно было удалить как обычную.
+// При первой установке включает и автозапуск.
+func register(target string) {
+	first := exec.Command("reg", "query", uninstallKey).Run() != nil
+	for name, value := range map[string]string{
+		"DisplayName": appName, "DisplayVersion": strings.Fields(version)[0], "Publisher": appName,
+		"DisplayIcon": target, "InstallLocation": filepath.Dir(target), "UninstallString": `"` + target + `" uninstall`,
+	} {
+		_ = exec.Command("reg", "add", uninstallKey, "/v", name, "/d", value, "/f").Run()
+	}
+	if first {
+		_ = autostartTask(target)
+	}
+}
+
+func uninstall() int {
+	showConsole(false)
+	exe, err := os.Executable()
+	if err != nil {
+		return 2
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		_ = exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+psq(exe)+" -ArgumentList 'uninstall' -Verb RunAs -WindowStyle Hidden").Run()
+		return 0
+	}
+	if !ask("Удалить WARP Claude?") {
+		return 0
+	}
+	if u := runningURL(); u != "" {
+		if r, err := http.Post(strings.Replace(u, "/?", "/quit?", 1), "text/plain", nil); err == nil {
+			r.Body.Close()
+		}
+		time.Sleep(3 * time.Second)
+	}
+	_ = setAutostart(false)
+	_ = powershell("foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $d '" + appName + ".lnk')}")
+	_ = exec.Command("reg", "delete", uninstallKey, "/f").Run()
+	dir := filepath.Join(os.Getenv("ProgramFiles"), appName)
+	// свой exe удалить можно только после выхода
+	later := "Start-Sleep 3; Remove-Item -Recurse -Force " + psq(dir)
+	_ = powershell("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command'," + psq(later))
+	return 0
 }

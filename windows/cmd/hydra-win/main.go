@@ -25,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.5.1"
+const version = "0.6.0"
 
 func main() {
 	setUTF8Console()
@@ -53,6 +53,8 @@ func main() {
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}
 		os.Exit(code)
+	case "uninstall":
+		os.Exit(uninstall())
 	case "cleanup":
 		os.Exit(cleanup())
 	case "probe":

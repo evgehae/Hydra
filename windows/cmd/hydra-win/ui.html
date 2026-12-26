@@ -46,7 +46,7 @@ const G=[["Режим",[["all","Весь интернет","Все програ�
 ["Сервисы",[["telegram","Telegram"],["youtube","YouTube","Вместе с другими сервисами Google"],["meta","Instagram, WhatsApp, Facebook"],["discord","Discord"]]],
 ["Приложения (опытное)",[["app:chrome.exe","Chrome"],["app:msedge.exe","Edge"],["app:firefox.exe","Firefox"],["app:browser.exe","Яндекс Браузер"],["app:Telegram.exe","Telegram Desktop"],["app:Discord.exe","Discord"]]],
 ["DNS и обход ИИ",[["ai_ChatGPT","ChatGPT"],["ai_Claude","Claude"],["ai_Gemini","Gemini"],["ai_Grok","Grok"]]],
-["Подключение",[["masque","MASQUE"],["wireguard","WireGuard"],["check","Автолечение туннеля","Если сервисы не отвечают, Гидра меняет вход"]]]];
+["Подключение",[["masque","MASQUE"],["wireguard","WireGuard"],["speed","Замерять скорость","При подключении и раз в 5 минут, до 5 МБ за раз"],["check","Автолечение туннеля","Если сервисы не отвечают, Гидра меняет вход"]]]];
 const $=id=>document.getElementById(id),k=location.search;let loaded=false,hold=0;
 for(const[h,l]of G){$('c').insertAdjacentHTML('beforeend','<h3>'+h+'</h3>');for(const[id,t,d]of l)$('c').insertAdjacentHTML('beforeend','<label><span>'+t+(d?'<small>'+d+'</small>':'')+'</span><input type="checkbox" data-id="'+id+'"></label>')}
 const boxes=()=>document.querySelectorAll('[data-id]');
@@ -66,9 +66,9 @@ $(id).innerHTML=h}
 function set(id,f,v,u){f=Math.max(0,Math.min(1,f||0));$(id+'a').style.strokeDasharray=f*100+' 100';$(id+'n').style.transform='rotate('+(240*f-120)+'deg)';$(id+'v').textContent=v;$(id+'u').textContent=u}
 const steps=[0,1,5,10,25,50,100],sf=m=>{for(let i=1;i<steps.length;i++)if(m<=steps[i])return(i-1+(m-steps[i-1])/(steps[i]-steps[i-1]))/(steps.length-1);return 1};
 gauge('g1',steps);gauge('g2',[0,25,50,75,100]);
-let last=null;
+let last=null,more=0;
 function meters(i){let d=0,u=0;const t=Date.now();if(i.up&&i.rx!=null){if(last&&i.rx>=last.rx){const sec=(t-last.t)/1000;d=(i.rx-last.rx)*8/1e6/sec;u=(i.tx-last.tx)*8/1e6/sec}last={rx:i.rx,tx:i.tx,t}}else last=null;
-set('g1',sf(d),d.toFixed(d<10?1:0),'Мбит/с приём');$('s1').textContent=i.up?'↑ отдача '+u.toFixed(1)+' Мбит/с · через Гидру':'';
+const m=i.up&&i.speed&&d<1,v=m?i.speed:d;set('g1',sf(v),v.toFixed(v<10?1:0),m?'Мбит/с · замер':'Мбит/с приём');$('s1').textContent=i.up?'↑ отдача '+u.toFixed(1)+' Мбит/с · через Гидру':'';
 if(i.up&&i.ping!=null){const q=Math.round(Math.max(0,100-i.loss*2-Math.max(0,i.ping-40)/3-(i.ping<0?60:0)));set('g2',q/100,q,q>80?'отлично':q>55?'хорошо':q>30?'слабо':'плохо');$('s2').textContent=(i.ping<0?'нет ответа':'пинг '+i.ping+' мс')+' · потери '+i.loss+'%'}else{set('g2',0,'—','');$('s2').textContent=''}}
 function apply(){const on={};boxes().forEach(x=>on[x.dataset.id]=x.checked);hold=Date.now()+1500;return post('start',JSON.stringify({on,custom:$('cu').value}))}
 let running=false,dirty=false;
@@ -83,7 +83,7 @@ $('text').innerHTML='Ваше интернет-подключение '+(i.up?'�
 $('where').textContent=i.up?[i.colo,i.ms+' мс'].join(' · '):'';$('next').hidden=!i.up;
 $('line').textContent=i.up?'● '+[i.via.startsWith('wg/')?'WireGuard':'MASQUE',i.checks||'проверяю сервисы…'].join(' · '):'';
 $('aicard').hidden=!(i.ai&&i.ai.length);$('ai').textContent=(i.ai||[]).map(a=>a+' ✔').join(' · ');$('auto').checked=i.auto;$('con').checked=i.console}
-meters(i);
+meters(i);if(i.more!==more){more=i.more;if(more)view(1)}
 const l=$('log'),end=l.scrollTop+l.clientHeight>=l.scrollHeight-20;if(l.textContent!==s.log){l.textContent=s.log;if(end)l.scrollTop=l.scrollHeight}
 $('rep').textContent='Отчёт: '+s.report}catch(e){$('title').textContent='Программа закрыта'}setTimeout(poll,1000)}
 poll();
