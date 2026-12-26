@@ -14,7 +14,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.0.1 (этап 0: проверка probe)"
+const version = "0.0.3 (этап 0: перебор входов WireGuard и MASQUE)"
 
 func main() {
 	setUTF8Console()
@@ -32,7 +34,7 @@ func main() {
 	if len(args) > 0 {
 		cmd = strings.ToLower(args[0])
 	}
-	secs := 60
+	secs := 480
 	for i, a := range args {
 		if a == "--secs" && i+1 < len(args) {
 			fmt.Sscanf(args[i+1], "%d", &secs)
@@ -60,7 +62,7 @@ func main() {
 func usage() {
 	fmt.Println("hydra-win " + version)
 	fmt.Println()
-	fmt.Println("  hydra-win probe [--secs 60]   проверить, что Гидра подключается к WARP из этого компьютера")
+	fmt.Println("  hydra-win probe [--secs 480]   проверить, что Гидра подключается к WARP из этого компьютера")
 	fmt.Println("                                (ничего не меняет в Windows; отчёт сохраняется в файл)")
 	fmt.Println("  hydra-win version             показать версию")
 }
@@ -119,7 +121,7 @@ func finish(rep *reporter, dir string, code int) int {
 	sb.WriteString(rep.buf.String())
 	rep.mu.Unlock()
 	sb.WriteString("\n---- журнал ядра (последние строки) ----\n")
-	sb.WriteString(hydra.JournalText(120))
+	sb.WriteString(hydra.JournalText(250))
 	sb.WriteString("\n")
 	if err := os.WriteFile(path, []byte(sb.String()), 0o644); err != nil {
 		fmt.Println("Не удалось сохранить отчёт:", err)
@@ -151,11 +153,11 @@ func registerAccount(rep *reporter) (*hydra.Account, error) {
 }
 
 func runProbe(secs int) int {
-	if secs < 20 {
-		secs = 20
+	if secs < 60 {
+		secs = 60
 	}
-	if secs > 180 {
-		secs = 180
+	if secs > 900 {
+		secs = 900
 	}
 	rep := &reporter{}
 	dir := dataDir()
@@ -171,7 +173,7 @@ func runProbe(secs int) int {
 	accPath := filepath.Join(dir, "probe-account.json")
 	acc, err := hydra.LoadAccount(accPath)
 	if err != nil || acc == nil || acc.Kind != "wg" {
-		rep.say("1/3 Регистрирую аккаунт WARP (до 90 секунд)…")
+		rep.say("1/2 Регистрирую аккаунт WARP (до 90 секунд)…")
 		a, rerr := registerAccount(rep)
 		if rerr != nil {
 			rep.say("   НЕ УДАЛОСЬ: %v", rerr)
@@ -185,52 +187,133 @@ func runProbe(secs int) int {
 		acc = a
 		rep.say("   готово: аккаунт %s", acc.ID)
 	} else {
-		rep.say("1/3 Аккаунт WARP уже есть: %s", acc.ID)
+		rep.say("1/2 Аккаунт WARP уже есть: %s", acc.ID)
 	}
 
-	// 2. подключение общим ядром Гидры
-	rep.say("2/3 Подключаюсь к WARP: перебираю входы (до %d секунд)…", secs)
-	wgp := hydra.NewWGPool(acc)
-	runner, rerr := hydra.NewWGPoolRunner(wgp)
-	if rerr != nil {
-		rep.say("   ошибка движка WireGuard: %v", rerr)
+	// второй аккаунт — для MASQUE (другой протокол, свой ключ)
+	mpath := filepath.Join(dir, "probe-masque.json")
+	macc, merr := hydra.LoadAccount(mpath)
+	if merr != nil || macc == nil || macc.Kind == "wg" {
+		rep.say("    Регистрирую аккаунт MASQUE…")
+		a, rerr := registerMasque(rep)
+		switch {
+		case rerr != nil:
+			rep.say("   MASQUE не зарегистрировался: %v (проверяю только WireGuard)", rerr)
+			macc = nil
+		case a.Kind == "wg":
+			rep.say("   Cloudflare выдал только WireGuard: MASQUE проверить не получится")
+			macc = nil
+		default:
+			macc = a
+			if serr := a.Save(mpath); serr != nil {
+				rep.say("   Не удалось сохранить аккаунт MASQUE: %v", serr)
+			}
+			rep.say("   готово: аккаунт %s", a.ID)
+		}
+	}
+
+	// 2. перебор входов: каждый проверяется отдельным движком, вход годится, только если через него отвечают сервисы
+	list := mixStrategies(hydra.WGStrategies(acc))
+	if macc != nil {
+		list = alternate(masqueList(macc), list) // MASQUE первым: WireGuard без чужого VPN уже умирал
+	}
+	if len(list) == 0 {
+		rep.say("   для аккаунтов нет ни одного входа")
 		return finish(rep, dir, 2)
 	}
-	strategies := hydra.WGStrategies(acc)
-	if len(strategies) == 0 {
-		rep.say("   для аккаунта нет ни одного входа")
-		return finish(rep, dir, 2)
+	if n := foreignVPN(); n != "" {
+		rep.say("⚠ Похоже, включён другой VPN (%s). Выключи его и запусти проверку заново: иначе результат неверный.", n)
 	}
+	rep.say("2/2 Перебираю входы WARP, MASQUE и WireGuard по очереди (до %d секунд, всего вариантов %d)…", secs, len(list))
+	deadline := time.Now().Add(time.Duration(secs) * time.Second)
+	var good []string
+	tried, connected := 0, 0
+	for _, s := range list {
+		if len(good) >= 2 || !time.Now().Before(deadline) {
+			break
+		}
+		tried++
+		a := acc
+		if s.Transport == "masque" {
+			a = macc
+		}
+		r := tryEntry(a, s)
+		if r.up {
+			connected++
+		}
+		rep.say("   %2d. %-34s %s", tried, s.ID, r.text)
+		if r.ok {
+			good = append(good, s.ID+" ("+r.colo+")")
+			if len(good) == 1 {
+				for _, l := range strings.Split(strings.TrimSpace(r.full), "\n") {
+					rep.say("       %s", strings.TrimSpace(l))
+				}
+			}
+		}
+	}
+	rep.say("")
+	rep.say("ИТОГ: проверено входов %d, подключились %d, рабочих %d", tried, connected, len(good))
+	if len(good) == 0 {
+		rep.say("      Ни один из проверенных входов не держится с этой сетью ✘")
+		return finish(rep, dir, 3)
+	}
+	for _, g := range good {
+		rep.say("      работает ✔ %s", g)
+	}
+	return finish(rep, dir, 0)
+}
+
+type entryResult struct {
+	up, ok     bool
+	colo       string
+	text, full string
+}
+
+var reAvail = regexp.MustCompile(`Доступно (\d+) из (\d+)`)
+
+// tryEntry поднимает отдельный движок с одним входом, проверяет сервисы и то, что туннель не умер следом.
+func tryEntry(acc *hydra.Account, s hydra.Strategy) entryResult {
 	ip := net.ParseIP(strings.Split(acc.AddrV4, "/")[0])
 	if ip == nil {
-		rep.say("   в аккаунте нет адреса IPv4")
-		return finish(rep, dir, 2)
+		return entryResult{text: "в аккаунте нет адреса IPv4"}
+	}
+	var wgp *hydra.WGPool // для MASQUE остаётся nil: CanRun это учитывает
+	var runner hydra.Runner
+	var err error
+	wait := 6 * time.Second
+	if s.Transport == "masque" {
+		runner, err = hydra.NewMasqueRunner(acc)
+		wait = 10 * time.Second
+	} else {
+		wgp = hydra.NewWGPool(acc)
+		runner, err = hydra.NewWGPoolRunner(wgp)
+	}
+	if err != nil {
+		return entryResult{text: "ошибка запуска: " + err.Error()}
 	}
 	cfg := hydra.DefaultEngineConfig()
 	cfg.LocalIP = ip
-	cfg.Strategies = strategies
+	cfg.Strategies = []hydra.Strategy{s}
 	cfg.Runner = runner
 	cfg.NetKey = func() string { return "win-probe" }
 	cfg.SoftFallback = true
 	cfg.DropV6 = true
-	cfg.ServiceGate = false // Telegram и YouTube проверяем сами, ниже
+	cfg.ServiceGate = false // сервисы проверяем сами
 	cfg.YouTubeGate = false
 	cfg.NetAlive = func() bool { return true }
-	cfg.CanRun = func(s hydra.Strategy) bool { return wgp.CanRun(s) }
+	cfg.CanRun = func(x hydra.Strategy) bool { return wgp.CanRun(x) }
 	cfg.Parallel = 1
 	cfg.NoSlotRelax = true
+	if s.Transport == "masque" {
+		cfg.UpTimeout = 7 * time.Second // QUIC/TLS поднимается дольше WireGuard
+	}
 
-	tun := newNullTun()
-	e := hydra.NewEngine(tun, cfg)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(secs+60)*time.Second)
+	e := hydra.NewEngine(newNullTun(), cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer func() {
-			if r := recover(); r != nil {
-				rep.say("   паника движка: %v", r)
-			}
-		}()
+		defer func() { _ = recover() }()
 		e.Run(ctx)
 	}()
 	defer func() {
@@ -242,49 +325,141 @@ func runProbe(secs int) int {
 		}
 	}()
 
-	deadline := time.Now().Add(time.Duration(secs) * time.Second)
-	last := ""
-	up := false
 	var st hydra.Status
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		st = e.Status()
-		if st.State == "up" {
-			up = true
+	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if st = e.Status(); st.State == "up" {
 			break
 		}
-		cur := st.State + " " + st.Strategy
-		if cur != last {
-			rep.say("   … %s", strings.TrimSpace(cur))
-			last = cur
-		}
-		time.Sleep(500 * time.Millisecond)
 	}
-	if !up {
-		rep.say("   Не подключилось за %d с (последнее состояние: %s %s).", secs, st.State, st.Strategy)
-		rep.say("   Возможные причины: сеть режет UDP к Cloudflare, брандмауэр, антивирус.")
-		return finish(rep, dir, 3)
+	if st.State != "up" {
+		return entryResult{text: "не подключился"}
 	}
-	st = e.Status()
-	rep.say("   Подключено: вход %s, дата-центр %s, пинг %d мс", st.Strategy, st.Colo, st.RTT.Milliseconds())
-
-	// 3. проверка сервисов
-	rep.say("3/3 Проверяю сервисы через WARP (до 40 секунд)…")
+	res := entryResult{up: true, colo: st.Colo}
 	ck, ckCancel := context.WithTimeout(ctx, 40*time.Second)
 	defer ckCancel()
-	res := e.ServiceCheck(ck)
-	if strings.Contains(res, "очередь проб переполнена") || strings.Contains(res, "проверять нечего") || strings.Contains(res, "уже выполняется") {
-		time.Sleep(3 * time.Second)
-		res = e.ServiceCheck(ck)
+	res.full = e.ServiceCheck(ck)
+	n, total := 0, 0
+	if m := reAvail.FindStringSubmatch(res.full); m != nil {
+		n, _ = strconv.Atoi(m[1])
+		total, _ = strconv.Atoi(m[2])
 	}
-	for _, l := range strings.Split(strings.TrimSpace(res), "\n") {
-		rep.say("   %s", strings.TrimSpace(l))
+	yt, tg := parseChecks(res.full)
+	head := fmt.Sprintf("%s %d мс: ", st.Colo, st.RTT.Milliseconds())
+	if n == 0 {
+		res.text = head + "подключился, но данные не идут"
+		return res
 	}
-	yt, tg := parseChecks(res)
-	rep.say("")
-	rep.say("ИТОГ: подключение к WARP есть (вход %s, %s, %d мс)", st.Strategy, st.Colo, st.RTT.Milliseconds())
-	rep.say("      Telegram (DC2 и DC4): %s", word(tg))
-	rep.say("      YouTube:              %s", word(yt))
-	return finish(rep, dir, 0)
+	if !yt || !tg {
+		res.text = head + fmt.Sprintf("сервисов %d из %d (Telegram %s, YouTube %s)", n, total, word(tg), word(yt))
+		return res
+	}
+	// первый замер показал: вход может умереть через несколько секунд после подключения
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+		if e.Status().State != "up" {
+			res.text = head + fmt.Sprintf("сервисов %d из %d, но туннель умер через несколько секунд", n, total)
+			return res
+		}
+	}
+	res.ok = true
+	res.text = head + fmt.Sprintf("РАБОТАЕТ, сервисов %d из %d ✔", n, total)
+	return res
+}
+
+func registerMasque(rep *reporter) (*hydra.Account, error) {
+	r := hydra.NewRegistrar()
+	r.DeviceModel = "Windows"
+	r.Log = func(s string) { rep.say("   %s", s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	return r.Register(ctx)
+}
+
+// masqueList: на четыре входа HTTP/3 (UDP) один HTTP/2 (TCP — на случай, если режут UDP).
+func masqueList(acc *hydra.Account) []hydra.Strategy {
+	var h3, h2 []hydra.Strategy
+	for _, s := range hydra.MasqueStrategies(acc) {
+		if s.Params["h2"] == "1" {
+			h2 = append(h2, s)
+		} else {
+			h3 = append(h3, s)
+		}
+	}
+	h3 = mixStrategies(h3)
+	var out []hydra.Strategy
+	for len(h3) > 0 || len(h2) > 0 {
+		n := 4
+		if n > len(h3) {
+			n = len(h3)
+		}
+		out = append(out, h3[:n]...)
+		h3 = h3[n:]
+		if len(h2) > 0 {
+			out = append(out, h2[0])
+			h2 = h2[1:]
+		}
+	}
+	return out
+}
+
+// alternate берёт входы из двух списков по очереди.
+func alternate(a, b []hydra.Strategy) []hydra.Strategy {
+	out := make([]hydra.Strategy, 0, len(a)+len(b))
+	for i := 0; i < len(a) || i < len(b); i++ {
+		if i < len(a) {
+			out = append(out, a[i])
+		}
+		if i < len(b) {
+			out = append(out, b[i])
+		}
+	}
+	return out
+}
+
+// mixStrategies чередует адреса и прологи: первые попытки должны различаться как можно сильнее.
+func mixStrategies(all []hydra.Strategy) []hydra.Strategy {
+	var hosts []string
+	by := map[string][]hydra.Strategy{}
+	longest := 0
+	for _, s := range all {
+		h := s.Params["endpoint"]
+		if _, ok := by[h]; !ok {
+			hosts = append(hosts, h)
+		}
+		by[h] = append(by[h], s)
+		if len(by[h]) > longest {
+			longest = len(by[h])
+		}
+	}
+	out := make([]hydra.Strategy, 0, len(all))
+	for r := 0; r < longest; r++ {
+		for j, h := range hosts {
+			v := by[h]
+			if r < len(v) {
+				out = append(out, v[(r+j)%len(v)])
+			}
+		}
+	}
+	return out
+}
+
+// foreignVPN — имя включённого адаптера другого VPN (например, приложения 1.1.1.1), если он есть.
+func foreignVPN() string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, i := range ifs {
+		n := strings.ToLower(i.Name)
+		if i.Flags&net.FlagUp == 0 {
+			continue
+		}
+		for _, k := range []string{"warp", "wireguard", "wintun", "openvpn", "amnezia"} {
+			if strings.Contains(n, k) {
+				return i.Name
+			}
+		}
+	}
+	return ""
 }
 
 func word(ok bool) string {
