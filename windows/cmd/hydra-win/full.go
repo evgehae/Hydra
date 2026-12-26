@@ -1,0 +1,226 @@
+//go:build windows && usque
+
+// W2: режим «весь интернет» и обход ИИ через Smart DNS (как в Android: адреса сервисов ИИ берутся у Smart DNS,
+// а сами прокси идут напрямую, мимо туннеля).
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net"
+	"os/exec"
+	"sort"
+	"strings"
+	"time"
+
+	hydra "hydra/core"
+)
+
+// сети входов WARP: идут напрямую, иначе туннель попытается пройти сам через себя
+var warpNets = []string{
+	"162.159.192.0/22", "162.159.198.0/23", "188.114.96.0/22", "8.6.112.0/24", "8.34.70.0/24", "8.34.146.0/24",
+	"8.35.211.0/24", "8.39.125.0/24", "8.39.204.0/24", "8.39.214.0/24", "8.47.69.0/24",
+}
+
+type gateway struct{ index, hop string }
+
+// defaultGateway — интерфейс и шлюз, через которые компьютер выходит в интернет БЕЗ Гидры.
+func defaultGateway() (gateway, error) {
+	const ps = `Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1 | ForEach-Object { "$($_.InterfaceIndex) $($_.NextHop)" }`
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
+	if err != nil {
+		return gateway{}, err
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 {
+		return gateway{}, errors.New("шлюз по умолчанию не найден")
+	}
+	return gateway{f[0], f[1]}, nil
+}
+
+// directRoutes пускает сети мимо Гидры; возвращает те, что реально добавились (их и убирать).
+func directRoutes(gw gateway, prefixes []string) []string {
+	var added []string
+	for _, p := range prefixes {
+		args := []string{"add", "route", "prefix=" + p, "interface=" + gw.index, "metric=1", "store=active"}
+		if gw.hop != "0.0.0.0" {
+			args = append(args, "nexthop="+gw.hop)
+		}
+		if netsh(args...) == nil {
+			added = append(added, p)
+		}
+	}
+	return added
+}
+
+func removeDirect(gw gateway, prefixes []string) {
+	for _, p := range prefixes {
+		_ = netsh("delete", "route", "prefix="+p, "interface="+gw.index)
+	}
+}
+
+// endpointNets — сети WARP плюс всё, что встречается во входах.
+func endpointNets(list []hydra.Strategy) []string {
+	seen := map[string]bool{}
+	for _, p := range warpNets {
+		seen[p] = true
+	}
+	for _, s := range list {
+		host, _, err := net.SplitHostPort(s.Params["endpoint"])
+		if err != nil {
+			continue
+		}
+		ip := net.ParseIP(host).To4()
+		if ip == nil {
+			continue
+		}
+		covered := false
+		for _, p := range warpNets {
+			if _, n, err := net.ParseCIDR(p); err == nil && n.Contains(ip) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			seen[ip.String()+"/32"] = true
+		}
+	}
+	var out []string
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// addRoutes направляет сети на карту Гидры.
+func addRoutes(rep *reporter, prefixes []string) bool {
+	for _, p := range prefixes {
+		if err := netsh("add", "route", "prefix="+p, "interface="+ifName, "metric=1", "store=active"); err != nil {
+			rep.say("   маршрут %s не добавился: %v", p, err)
+			return false
+		}
+	}
+	return true
+}
+
+// useDNS — DNS компьютера идёт через карту Гидры (нужно для подмены адресов ИИ).
+func useDNS(rep *reporter) {
+	_ = netsh("set", "interface", ifName, "metric=1")
+	if err := netsh("set", "dnsservers", "name="+ifName, "source=static", "address=1.1.1.1", "register=none", "validate=no"); err != nil {
+		rep.say("   не удалось задать DNS карте: %v", err)
+	}
+	_ = exec.Command("ipconfig", "/flushdns").Run()
+}
+
+var aiServices = []struct {
+	name, main string
+	domains    []string
+}{
+	{"ChatGPT", "chatgpt.com", []string{"chatgpt.com", "www.chatgpt.com", "chat.openai.com", "api.openai.com", "ab.chatgpt.com", "auth.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com", "sentinel.openai.com"}},
+	{"Claude", "claude.ai", []string{"claude.ai", "www.claude.ai", "api.claude.ai", "claude.com", "api.anthropic.com", "console.anthropic.com", "auth.anthropic.com", "platform.claude.com", "a-api.anthropic.com", "a-cdn.anthropic.com", "s-cdn.anthropic.com"}},
+	{"Gemini", "gemini.google.com", []string{"gemini.google.com", "aistudio.google.com", "notebooklm.google.com", "generativelanguage.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "geminiweb-pa.clients6.google.com"}},
+	{"Grok", "grok.com", []string{"grok.com", "www.grok.com", "assets.grok.com", "x.ai", "api.x.ai", "accounts.x.ai"}},
+}
+
+var smartDNS = []struct {
+	name    string
+	servers []string
+}{
+	{"Comss.one", []string{"212.109.221.20", "212.109.195.93", "94.250.253.55"}},
+	{"GeoHide EU", []string{"5.175.161.3", "5.175.161.40", "45.13.237.213"}},
+	{"Malw.link", []string{"84.21.189.133", "193.23.209.189"}},
+	{"DNS-AI", []string{"194.87.196.13", "45.151.102.219"}},
+	{"WLRus", []string{"95.85.240.254", "138.124.254.134"}},
+}
+
+func lookupVia(server, host string) []net.IP {
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", net.JoinHostPort(server, "53"))
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ips, err := r.LookupIP(ctx, "ip4", host)
+	if err != nil {
+		return nil
+	}
+	return ips
+}
+
+func tlsOK(ip net.IP, sni string) bool {
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 3 * time.Second}, "tcp", net.JoinHostPort(ip.String(), "443"), &tls.Config{ServerName: sni})
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
+// proxied — адрес отличается от того, что отвечает обычный DNS (сравниваем по /16), то есть это прокси.
+func proxied(ips, real []net.IP) []net.IP {
+	var out []net.IP
+	for _, a := range ips {
+		a4 := a.To4()
+		if a4 == nil || a4.IsUnspecified() || a4.IsLoopback() || a4.IsPrivate() {
+			continue
+		}
+		same := false
+		for _, b := range real {
+			if b4 := b.To4(); b4 != nil && a4[0] == b4[0] && a4[1] == b4[1] {
+				same = true
+			}
+		}
+		if !same {
+			out = append(out, a4)
+		}
+	}
+	return out
+}
+
+// aiBypass подбирает для каждого сервиса первый Smart DNS, чей прокси открывается по TLS. Вызывать ДО маршрутов Гидры.
+// Возвращает карту для ядра и адреса прокси (их надо пустить напрямую).
+func aiBypass(rep *reporter, on map[string]bool) (string, []string) {
+	var text strings.Builder
+	direct := map[string]bool{}
+	for _, svc := range aiServices {
+		if !on[svc.name] {
+			continue
+		}
+		real := lookupVia("1.1.1.1", svc.main)
+		found := false
+		for _, p := range smartDNS {
+			for _, srv := range p.servers {
+				ips := proxied(lookupVia(srv, svc.main), real)
+				if len(ips) == 0 || !tlsOK(ips[0], svc.main) {
+					continue
+				}
+				n := 0
+				for _, d := range svc.domains {
+					got := proxied(lookupVia(srv, d), lookupVia("1.1.1.1", d))
+					if len(got) == 0 {
+						continue
+					}
+					text.WriteString(d + "=" + got[0].String() + "\n")
+					direct[got[0].String()+"/32"] = true
+					n++
+				}
+				rep.say("   %s: прокси найден через %s (доменов %d)", svc.name, p.name, n)
+				found = n > 0
+				break
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			rep.say("   %s: рабочий прокси не найден, пойдёт через WARP как всё остальное", svc.name)
+		}
+	}
+	var list []string
+	for p := range direct {
+		list = append(list, p)
+	}
+	sort.Strings(list)
+	return text.String(), list
+}

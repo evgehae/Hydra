@@ -25,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.1.0 (этап 1: только Telegram)"
+const version = "0.3.0 (окно с переключателями)"
 
 func main() {
 	setUTF8Console()
@@ -46,7 +46,7 @@ func main() {
 	case "help", "-h", "--help":
 		usage()
 	case "up":
-		code := runUp()
+		code := runUI()
 		if code != 0 { // окно не должно закрыться сразу
 			fmt.Println()
 			fmt.Println("Нажми Enter, чтобы закрыть окно…")
@@ -72,7 +72,7 @@ func main() {
 func usage() {
 	fmt.Println("hydra-win " + version)
 	fmt.Println()
-	fmt.Println("  hydra-win [up]               пустить Telegram через Гидру (нужны права администратора)")
+	fmt.Println("  hydra-win [up]               открыть окно управления (нужны права администратора)")
 	fmt.Println("  hydra-win cleanup            убрать маршруты Гидры")
 	fmt.Println("  hydra-win probe [--secs 480]   проверить, что Гидра подключается к WARP из этого компьютера")
 	fmt.Println("                                (ничего не меняет в Windows; отчёт сохраняется в файл)")
