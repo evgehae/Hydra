@@ -241,6 +241,7 @@ fun AdvancedScreen(
             subtitle = if (prefs.specialWarpMode) "Включено · WARP-пул" else "WARP-пул с автопроверкой YouTube и Telegram",
             onClick = onSpecialWarp,
         )
+        ChainRow() // патч 132
         SettingSwitchRow(stringResource(R.string.adv_parallel), stringResource(R.string.adv_parallel_sub), parallel) {
             parallel = it
             prefs.parallel = it

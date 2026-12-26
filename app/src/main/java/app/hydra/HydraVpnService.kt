@@ -800,6 +800,8 @@ class HydraVpnService : VpnService() {
             closeTun()
             return
         }
+        // патч 132: двойной VPN задаётся до запуска ядра
+        try { mobile.Mobile.setChain(if (Ext.bool(this, "chain_on", false)) Ext.str(this, "chain_conf") else "") } catch (_: Throwable) { }
         val err = try {
             mobile.Mobile.startTunnel(dir, coreFd.detachFd().toLong())
         } catch (t: Throwable) {

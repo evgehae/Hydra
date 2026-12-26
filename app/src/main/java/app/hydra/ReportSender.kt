@@ -135,7 +135,7 @@ object ReportSender {
 
     /** Все настройки без секретов — чтобы по отчёту можно было повторить их как значения по умолчанию. */
     fun settingsDump(ctx: Context): String {
-        val secret = Regex("(?i)key|token|secret|account|license|priv|_id$|install")
+        val secret = Regex("(?i)key|token|secret|account|license|priv|chain|conf|_id$|install")
         val sb = StringBuilder("\n--- настройки (все, без ключей) ---\n")
         val dir = java.io.File(ctx.applicationInfo.dataDir, "shared_prefs")
         dir.list()?.sorted()?.forEach { f ->
