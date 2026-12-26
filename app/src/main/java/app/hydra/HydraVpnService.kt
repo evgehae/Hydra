@@ -279,6 +279,7 @@ class HydraVpnService : VpnService() {
                         // Патч 48: подключились — проверка слота сразу (через ~11 с), а не «ожидает проверки» до следующего планового круга
                         handler.postDelayed({
                             pendingImmediateCheck = true
+                    AiDns.tickNow(applicationContext) // патч 133
                             maybeServiceCheck(Prefs(this@HydraVpnService), force = true)
                         }, 11_000)
                     }

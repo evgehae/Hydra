@@ -1422,6 +1422,13 @@ object AiDns {
         val cust = buildCustom(ctx, probes, pinned)
         customLines = withAppFallback(ctx, cust.first.joinToString("\n"))
         sp(ctx).edit().putString("ov_custom", customLines).putString("ov_custom_routes", cust.second.joinToString(",")).apply()
+        // патч 133: ни один ИИ не открылся ни на одном сервере (обычно сеть спит) — прежнюю карту не стираем
+        if (!force) {
+            val had = try { JSONObject(sp(ctx).getString("ov_info", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            if (aiIds.any { it in svcIds && had.has(it) } && aiIds.none { it in ov.info.keys }) {
+                return ApplyOut(null, false, "Серверы ИИ не отвечают.")
+            }
+        }
         if (ov.text.isBlank() && customLines.isBlank()) return ApplyOut(null, false, "Ни один сервис сейчас не открывается ни на одном сервере.")
         // Патч 88: сравниваем с маршрутами, которые реально стоят в текущем TUN (а не с прошлой сохранённой картой):
         // иначе отложенный перезапуск терялся, а новые адреса навсегда оставались «неисключёнными».
@@ -1880,6 +1887,18 @@ object AiDns {
     }
 
     private var hostsTick = 0
+    private var lostTries = 0
+    private val aiIds = listOf("chatgpt", "claude", "grok", "gemini")
+    @Volatile private var nudgeAt = 0L
+
+    /** Патч 133: телефон проснулся или открыли приложение — проверяем обход сразу (не чаще раза в 2 минуты). */
+    fun tickNow(ctx: Context) {
+        val now = System.currentTimeMillis()
+        if (autoCtx == null || now - nudgeAt < 120_000L) return
+        nudgeAt = now
+        lostTries = 0
+        sched.schedule({ try { autoTick() } catch (t: Throwable) { Log.w(TAG, "auto: ${t.message}") } }, 8, TimeUnit.SECONDS)
+    }
 
     private fun autoTick() {
         val ctx = autoCtx ?: return
@@ -1914,11 +1933,16 @@ object AiDns {
         } else if (h.state == 1) failStreak.clear()
 
         val due = System.currentTimeMillis() - lastFull >= 30 * 60_000L
-        if (!due && h.state != 3) return
-        if (!due && deadStreak < 2) return
+        // патч 133: включённого ИИ нет в карте — проверка его не видит и светится зелёным. Ищем сразу, а не через 30 минут.
+        val info = try { JSONObject(sp(ctx).getString("ov_info", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val lost = aiIds.any { it in enabledServices(ctx) && !info.has(it) }
+        if (!lost) lostTries = 0
+        val retryLost = lost && lostTries < 6 && System.currentTimeMillis() - lastFull >= 4 * 60_000L
+        if (!due && !retryLost && (h.state != 3 || deadStreak < 2)) return
+        if (retryLost) lostTries++
         lastFull = System.currentTimeMillis()
         val svc = enabledServices(ctx)
-        logLine("🤖 обход ИИ: автопоиск (${if (due) "плановый, 30 мин" else "сервер не отвечает"})")
+        logLine("🤖 обход ИИ: автопоиск (${if (retryLost) "пропал ИИ" else if (due) "плановый, 30 мин" else "сервер не отвечает"})")
         probeAllAndSave(ctx, svc) { sorted ->
             val out = applyProbes(ctx, sorted, svc, prefs.aiDnsProvider)
             if (out.ov == null) {
