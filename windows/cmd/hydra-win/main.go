@@ -25,12 +25,12 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.0.3 (этап 0: перебор входов WireGuard и MASQUE)"
+const version = "0.1.0 (этап 1: только Telegram)"
 
 func main() {
 	setUTF8Console()
 	args := os.Args[1:]
-	cmd := "probe"
+	cmd := "up"
 	if len(args) > 0 {
 		cmd = strings.ToLower(args[0])
 	}
@@ -45,9 +45,19 @@ func main() {
 		fmt.Println("hydra-win", version)
 	case "help", "-h", "--help":
 		usage()
+	case "up":
+		code := runUp()
+		if code != 0 { // окно не должно закрыться сразу
+			fmt.Println()
+			fmt.Println("Нажми Enter, чтобы закрыть окно…")
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		os.Exit(code)
+	case "cleanup":
+		os.Exit(cleanup())
 	case "probe":
 		code := runProbe(secs)
-		if len(args) == 0 { // запуск двойным щелчком: окно не должно закрыться сразу
+		if len(args) <= 1 { // окно не должно закрыться сразу
 			fmt.Println()
 			fmt.Println("Нажми Enter, чтобы закрыть окно…")
 			bufio.NewReader(os.Stdin).ReadString('\n')
@@ -62,6 +72,8 @@ func main() {
 func usage() {
 	fmt.Println("hydra-win " + version)
 	fmt.Println()
+	fmt.Println("  hydra-win [up]               пустить Telegram через Гидру (нужны права администратора)")
+	fmt.Println("  hydra-win cleanup            убрать маршруты Гидры")
 	fmt.Println("  hydra-win probe [--secs 480]   проверить, что Гидра подключается к WARP из этого компьютера")
 	fmt.Println("                                (ничего не меняет в Windows; отчёт сохраняется в файл)")
 	fmt.Println("  hydra-win version             показать версию")

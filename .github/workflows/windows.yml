@@ -53,6 +53,10 @@ jobs:
           mkdir -p dist
           go build -tags usque -trimpath -ldflags "-s -w" -o dist/hydra-win.exe ./windows/cmd/hydra-win
           cp windows/README.txt dist/ПРОЧТИ-МЕНЯ.txt
+          curl -fsSL --retry 4 https://www.wintun.net/builds/wintun-0.14.1.zip -o /tmp/wintun.zip
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  /tmp/wintun.zip" | sha256sum -c -
+          unzip -j -o /tmp/wintun.zip wintun/bin/amd64/wintun.dll -d dist
+          unzip -p /tmp/wintun.zip wintun/LICENSE.txt > dist/wintun-LICENSE.txt
           ls -la dist
 
       - uses: actions/upload-artifact@v4
