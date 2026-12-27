@@ -161,7 +161,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
             )
         }
 
-        SectionTitle("Hosts — запасной путь")
+        SectionTitle("Hosts — запасной путь", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         NoteText("Если DNS-сервер для сервиса не работает (например, для игр Supercell), Гидра сама берёт готовые адреса из hosts-пакетов — " +
             "без DNS и без root, прямо в ядре. Сейчас в пакетах: ${tick.let { AiDns.packSummary() }}. " +
             "Свежие списки GeoHide подтягиваются раз в сутки.")
@@ -236,7 +236,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         TextButton(onClick = { AiDns.clearImportedHosts(ctx); status = "Свои hosts удалены"; tick++ },
             modifier = Modifier.padding(horizontal = 8.dp)) { Text("Удалить свои hosts") }
 
-        SectionTitle("Сервер")
+        SectionTitle("Сервер", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         val age = AiDns.lastProbeAgeMin(ctx)
         SettingRow(
             if (busy) "Проверяю…" else "Найти лучший",
@@ -306,7 +306,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
             RowDivider()
         }
 
-        SectionTitle("Свой сервер")
+        SectionTitle("Свой сервер", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         OutlinedTextField(
             value = customText,
             onValueChange = { customText = it },
@@ -323,7 +323,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         ) { Text("Добавить") }
 
-        SectionTitle("Мои сервисы")
+        SectionTitle("Мои сервисы", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         NoteText("✔ обход ок — адрес отвечает и страница открывается. Крутилка — идёт проверка или обновление, подожди. " +
             "✘ — сервис не открывается: нажми «Сменить», Гидра возьмёт другой сервер без перезапуска VPN. " +
             "Важно: ✔ не гарантирует, что приложение пустит по стране (например, Gemini может проверять и аккаунт).")
@@ -364,7 +364,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         NoteText("4PDA открывается через прокси с нероссийским выходом (его подбирает Гидра, как для ИИ). Telegram, YouTube и др. подмены DNS не требуют. " +
             "Приложения ИИ, игр и 4PDA попадают в туннель сами. Браузеры добавь вручную.")
 
-        SectionTitle("Свои приложения и домены (эксперимент)")
+        SectionTitle("Свои приложения и домены (эксперимент)", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         NoteText("Хочешь проверить, заработает ли Telegram, YouTube или любое приложение через DNS обхода? В Android DNS общий для всех приложений, " +
             "поэтому подмена идёт по доменам: впиши домены (или нажми заготовку) и выбери приложения — они попадут в туннель. " +
             "Работает при включённом «Обходе ИИ». Что-то сломалось — «Очистить».")
@@ -439,7 +439,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
             AiDns.rebuildNow(ctx) { msg -> status = msg }
         }
 
-        SectionTitle("DNS туннеля (когда обход ИИ выключен)")
+        SectionTitle("DNS туннеля (когда обход ИИ выключен)", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
         NoteText("Обычный DNS внутри WARP. При включённом обходе ИИ его заменяет Smart DNS, поэтому этот пункт не трогай.")
         SettingSwitchRow("Свой DNS", checked = ownDnsOn) {
             ownDnsOn = it; prefs.customDnsOn = it; vpn.restartIfActive()

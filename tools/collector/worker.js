@@ -66,15 +66,23 @@ export default {
     if (req.method === 'GET' && url.pathname === '/v1/reports') {
       if (!authed()) return new Response('forbidden', { status: 403 });
       const days = Math.min(Math.max(parseInt(url.searchParams.get('days') || '3', 10) || 3, 1), 30);
+      const names = [];
+      for (let i = 0; i < days; i++) {
+        let cursor;
+        do {
+          const l = await env.HYDRA_KV.list({ prefix: 'r:' + new Date(Date.now() - i * 86400000).toISOString().slice(0, 10), cursor });
+          for (const k of l.keys) names.push(k.name);
+          cursor = l.list_complete ? undefined : l.cursor;
+        } while (cursor);
+      }
+      // имя ключа кончается временем отправки: самые новые первыми
+      const at = (s) => +s.slice(s.lastIndexOf(':') + 1) || 0;
+      names.sort((a, b) => at(b) - at(a));
       let out = '';
-      let n = 0;
-      for (let i = 0; i < days && n < 40; i++) {
-        const l = await env.HYDRA_KV.list({ prefix: 'r:' + new Date(Date.now() - i * 86400000).toISOString().slice(0, 10) });
-        for (const k of l.keys) {
-          if (n >= 40) break;
-          const v = await env.HYDRA_KV.get(k.name);
-          if (v) { out += `\n===== ${k.name} =====\n${v}\n`; n++; }
-        }
+      for (const name of names.slice(0, 200)) {
+        const v = await env.HYDRA_KV.get(name);
+        if (v) out += `\n===== ${name} =====\n${v}\n`;
+        if (out.length > 6000000) break;
       }
       return new Response(out || 'отчётов нет\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }

@@ -68,12 +68,13 @@ fun HCard(
 }
 
 @Composable
-fun SectionTitle(text: String, color: Color = Color.Unspecified) {
+fun SectionTitle(text: String, color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
-        color = color
+        color = color,
+        modifier = modifier,
     )
 }
 

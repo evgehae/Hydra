@@ -353,6 +353,7 @@ fun AdvancedScreen(
             prefs.rotate = it
             vpn.restartIfActive()
         }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Пул стратегий (основной режим): $stratPool", fontWeight = FontWeight.Medium)
         Text(
             "Сколько рабочих путей держать в запасе (1–60). Ядро само проверяет, выкидывает мёртвые и придумывает новые.",
@@ -381,6 +382,7 @@ fun AdvancedScreen(
             valueRange = 0f..30f,
             steps = 29,
         )
+        }
         SettingSwitchRow("Проверять YouTube после подключения",
             "Для Android ТВ, где Telegram нет: если YouTube не доходит, Гидра сама выберет другой путь. На ТВ включено по умолчанию, проверка Telegram — выключена.", ytGate) {
             ytGate = it

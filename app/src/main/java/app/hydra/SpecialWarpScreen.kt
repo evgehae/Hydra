@@ -161,6 +161,7 @@ fun SpecialWarpScreen(
     }
 
     SubPage("Особые подключения", onBack) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(
             "Первый рабочий слот держит туннель; проверка YouTube (сайт + медиа) и Telegram идёт через него. " +
                 "Запасные слоты опрашиваются в фоне отдельным движком — основной интернет не мигает. " +
@@ -479,6 +480,7 @@ fun SpecialWarpScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+        }
     }
 
     val det = detailsId?.let { pool.entry(it) }
