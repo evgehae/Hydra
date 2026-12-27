@@ -14,6 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Состояние VPN для интерфейса: раз в секунду спрашивает у Go-ядра, как дела. */
+/** Экран погашен (ставит служба): опросы реже. */
+@Volatile
+internal var screenOff = false
+
 class VpnController(private val ctx: Context, private val scope: CoroutineScope) {
 
     var state by mutableStateOf("off")
@@ -50,7 +54,8 @@ class VpnController(private val ctx: Context, private val scope: CoroutineScope)
         scope.launch {
             while (isActive) {
                 refresh()
-                delay(1000)
+                // патч 141: при погашенном экране смотреть на статус каждую секунду незачем
+                delay(if (screenOff) 10_000L else 1000L)
             }
         }
     }

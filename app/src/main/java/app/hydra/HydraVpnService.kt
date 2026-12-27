@@ -1117,6 +1117,16 @@ private fun effectiveProtocol(): String {
     private fun checkDirectProxies() {
         Thread {
             try {
+                // патч 141: если мимо туннеля не открывается даже 1.1.1.1, связи нет — прокси не виноваты
+                val control = java.net.Socket()
+                val online = try {
+                    control.bind(java.net.InetSocketAddress(0))
+                    protect(control)
+                    control.connect(java.net.InetSocketAddress("1.1.1.1", 443), 5000)
+                    true
+                } catch (_: Exception) { false } finally { try { control.close() } catch (_: Exception) {} }
+                if (!online) return@Thread
+                val notes = getSharedPreferences("proxy_notes", MODE_PRIVATE)
                 for (ip in AiDns.proxyRoutes(applicationContext).take(8)) {
                     val s = java.net.Socket()
                     val ok = try {
@@ -1127,7 +1137,10 @@ private fun effectiveProtocol(): String {
                     } catch (_: Exception) { false } finally { try { s.close() } catch (_: Exception) {} }
                     val n = if (ok) 0 else (proxyFails[ip] ?: 0) + 1
                     // два провала подряд; записываем один раз, пока не оживёт
-                    if (n == 2) mobile.Mobile.trapNote("прямой прокси обхода ИИ не отвечает: $ip:443")
+                    if (n == 2 && System.currentTimeMillis() - notes.getLong(ip, 0L) > 86_400_000L) {
+                        notes.edit().putLong(ip, System.currentTimeMillis()).apply()
+                        mobile.Mobile.trapNote("прямой прокси обхода ИИ не отвечает: $ip:443")
+                    }
                     proxyFails[ip] = n
                     // умер прямой прокси — подбираем другой, не чаще раза в полчаса
                     if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 1_800_000L) {
@@ -1698,7 +1711,9 @@ private fun effectiveProtocol(): String {
         val r = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context?, intent: Intent?) {
                 val a = intent?.action ?: return
+                if (a == Intent.ACTION_SCREEN_OFF) setScreenOff(true)
                 if (a == Intent.ACTION_SCREEN_ON || a == Intent.ACTION_USER_PRESENT) {
+                    setScreenOff(false)
                     jlog("WAKE_EVENT action=$a — внеочередная проверка пути")
                     pendingImmediateCheck = true
                     // небольшая пауза: радио/сеть успевают подняться
@@ -1722,6 +1737,7 @@ private fun effectiveProtocol(): String {
         screenReceiver = r
         val f = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
         }
         try {
@@ -1737,7 +1753,30 @@ private fun effectiveProtocol(): String {
         }
     }
 
+    private var offCpuAt = 0L
+    private var offAt = 0L
+
+    /** Патч 141: экономный режим и замер, сколько процессора ушло при погашенном экране. */
+    private fun setScreenOff(off: Boolean) {
+        screenOff = off
+        try { mobile.Mobile.setIdle(off) } catch (_: Throwable) { }
+        val cpu = android.os.Process.getElapsedCpuTime()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (off) {
+            offCpuAt = cpu
+            offAt = now
+        } else if (offAt > 0L) {
+            val ms = now - offAt
+            if (ms > 300_000L) {
+                val used = cpu - offCpuAt
+                jlog("CPU с погашенным экраном: ${used / 1000} с за ${ms / 60000} мин (${"%.1f".format(used * 100.0 / ms)}% ядра)")
+            }
+            offAt = 0L
+        }
+    }
+
     private fun unregisterScreenReceiver() {
+        setScreenOff(false)
         try { screenReceiver?.let { unregisterReceiver(it) } } catch (_: Throwable) { }
         screenReceiver = null
     }

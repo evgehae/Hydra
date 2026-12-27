@@ -444,6 +444,11 @@ func (m *Memory) Rank(net string, all []Strategy) []Strategy {
 		if time.Since(st.LastOK) < 24*time.Hour {
 			bonus = 0.1
 		}
+		// патч 141: умер только что и не в первый раз — 15 минут пропускаем вперёд других
+		// (отчёт 27.12: один и тот же вход трижды за 16 минут переставал отвечать)
+		if st.Fail >= 2 && st.LastFail.After(st.LastOK) && time.Since(st.LastFail) < 15*time.Minute {
+			adj -= 0.25
+		}
 		return rate - pen - flaky + bonus + m.svcBonusLocked(net, s.ID) + adj
 	}
 	// Патч 55: оценка считается один раз на стратегию (раньше — в каждом сравнении сортировки), бандит подключён

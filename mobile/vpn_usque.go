@@ -319,6 +319,7 @@ func Diagnostics() string {
 func TrapCount() int64   { return hydra.TrapCount() }
 func TrapSummary() string { return hydra.TrapSummary() }
 func TrapNote(msg string) { hydra.TrapNote(msg) }
+func SetIdle(v bool)      { hydra.SetIdle(v) }
 func SetTrapHeal(v bool)  { hydra.SetTrapHeal(v) }
 
 func BlackholeCount() int64 { return hydra.BlackholeCount() }

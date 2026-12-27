@@ -676,6 +676,7 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 	}
 
 	bad, ticks := 0, 0
+	idleTicks := 0
 	tk := time.NewTicker(e.cfg.ProbeEvery)
 	defer tk.Stop()
 	for {
@@ -704,6 +705,9 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 			if e.cfg.NetKey() != nk {
 				Logf("↻ сеть сменилась (%s → %s) — переподключаюсь", nk, e.cfg.NetKey())
 				return outcome{wasUp: true, netChanged: true, reason: "сменилась сеть"}
+			}
+			if idleSkip(&idleTicks) {
+				continue
 			}
 			ticks++
 			r, c, err := dev.probe(actx, e.cfg.ProbeEvery)
