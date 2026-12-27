@@ -200,7 +200,9 @@ func aiBypass(rep *reporter, on map[string]bool, allow func(string)) string {
 		wg   sync.WaitGroup
 	)
 	for _, svc := range aiServices {
-		aiOK.Delete(svc.name)
+		if on[svc.name] {
+			aiOK.Delete(svc.name)
+		}
 	}
 	for _, svc := range aiServices {
 		if !on[svc.name] {
@@ -245,4 +247,98 @@ func aiBypass(rep *reporter, on map[string]bool, allow func(string)) string {
 	}
 	wg.Wait()
 	return text.String()
+}
+
+// keepAI подбирает прокси и раз в минуту проверяет их: мёртвый заменяется без разрыва туннеля.
+// Старые записи не стираются, пока нет новых.
+func keepAI(ctx context.Context, rep *reporter, on map[string]bool, allow func(string), apply func(string)) {
+	known := map[string]string{} // домен -> адрес прокси
+	want := on
+	for round := 0; ctx.Err() == nil; round++ {
+		if len(want) > 0 {
+			changed := false
+			for _, line := range strings.Split(aiBypass(rep, want, allow), "\n") {
+				if d, ip, ok := strings.Cut(line, "="); ok && known[d] != ip {
+					known[d], changed = ip, true
+				}
+			}
+			if changed && ctx.Err() == nil {
+				var b strings.Builder
+				for d, ip := range known {
+					b.WriteString(d + "=" + ip + "\n")
+				}
+				apply(b.String())
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+		want = map[string]bool{}
+		for _, svc := range aiServices {
+			if !on[svc.name] {
+				continue
+			}
+			ip := net.ParseIP(known[svc.main])
+			if ip == nil {
+				if round%5 == 4 { // не нашёлся — ищем снова раз в 5 минут
+					want[svc.name] = true
+				}
+				continue
+			}
+			if !tlsOK(ip, svc.main) {
+				time.Sleep(2 * time.Second)
+				if !tlsOK(ip, svc.main) {
+					rep.say("%s: прокси %s не отвечает, ищу замену", svc.name, ip)
+					want[svc.name] = true
+				}
+			}
+		}
+	}
+}
+
+// ruDirect — адреса основных российских сайтов: они идут мимо Гидры, а DNS отвечает теми же адресами.
+func ruDirect() (string, []string) {
+	hosts := []string{"gosuslugi.ru", "esia.gosuslugi.ru", "nalog.gov.ru", "lkfl2.nalog.ru", "mos.ru", "sberbank.ru", "online.sberbank.ru",
+		"tbank.ru", "alfabank.ru", "online.alfabank.ru", "vtb.ru", "online.vtb.ru", "gazprombank.ru", "nspk.ru", "ozon.ru", "wildberries.ru",
+		"avito.ru", "yandex.ru", "ya.ru", "vk.com", "mail.ru", "rutube.ru", "kinopoisk.ru", "2gis.ru", "rzd.ru", "pochta.ru"}
+	var (
+		mu   sync.Mutex
+		wg   sync.WaitGroup
+		text strings.Builder
+		seen = map[string]bool{}
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	for _, h := range hosts {
+		for _, name := range []string{h, "www." + h} {
+			wg.Add(1)
+			go func(name string) {
+				defer wg.Done()
+				ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", name)
+				if err != nil {
+					return
+				}
+				var list []string
+				mu.Lock()
+				defer mu.Unlock()
+				for _, ip := range ips {
+					if len(list) < 4 && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsUnspecified() {
+						list = append(list, ip.String())
+						seen[ip.String()+"/32"] = true
+					}
+				}
+				if len(list) > 0 {
+					text.WriteString(name + "=" + strings.Join(list, ",") + "\n")
+				}
+			}(name)
+		}
+	}
+	wg.Wait()
+	var out []string
+	for p := range seen {
+		out = append(out, p)
+	}
+	return text.String(), out
 }

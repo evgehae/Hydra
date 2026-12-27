@@ -20,6 +20,10 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
+const poolSize = 8 // слотов в пуле особых подключений
+
+func slotFile(dir string, i int) string { return filepath.Join(dir, "slot_"+strconv.Itoa(i+1)+".json") }
+
 var serviceNets = map[string][]string{
 	"telegram": telegramNets,
 	"youtube": {"64.233.160.0/19", "66.102.0.0/20", "66.249.64.0/19", "72.14.192.0/18", "74.125.0.0/16", "108.177.0.0/17",
@@ -81,7 +85,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 				return
 			}
 		} else {
-			slot := filepath.Join(dir, "slot_"+strconv.Itoa(set.Slot%4+1)+".json")
+			slot := slotFile(dir, set.Slot%poolSize)
 			a, serr := hydra.LoadAccount(slot)
 			if serr != nil || a == nil || a.Kind != "wg" {
 				if a, err = registerAccount(rep); err != nil {
@@ -196,6 +200,13 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	if full {
 		bypass = append(endpointNets(strategies), bypass...)
 	}
+	ruText := ""
+	if full && set.On["ru_direct"] { // узнаём адреса до маршрутов Гидры
+		var ips []string
+		ruText, ips = ruDirect()
+		bypass = append(bypass, ips...)
+		rep.say("Российские сайты напрямую: %d адресов", len(ips))
+	}
 	added := directRoutes(gw, bypass)
 	var amu sync.Mutex
 	closed := false
@@ -250,7 +261,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 		return
 	}
 	useDNS(rep)
-	hydra.SetDNSOverrides("")
+	hydra.SetDNSOverrides(ruText)
 	hydra.SetTunAddr(addr)
 
 	mem, _ := hydra.LoadMemory(filepath.Join(dir, "memory.json"))
@@ -320,11 +331,10 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	}
 	if len(ai) > 0 {
 		go func() {
-			text := aiBypass(rep, ai, allow)
-			if ctx.Err() == nil {
-				hydra.SetDNSOverrides(text)
+			keepAI(ctx, rep, ai, allow, func(text string) {
+				hydra.SetDNSOverrides(ruText + text)
 				_ = command("ipconfig", "/flushdns").Run()
-			}
+			})
 		}()
 	}
 	return

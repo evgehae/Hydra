@@ -28,6 +28,9 @@ import (
 //go:embed ui.html
 var page []byte
 
+//go:embed theme.js
+var themeJS []byte
+
 type settings struct {
 	On     map[string]bool `json:"on"`
 	Custom string          `json:"custom"`
@@ -91,7 +94,7 @@ func runUI(hidden bool) (code int) {
 	reports := filepath.Join(dir, "reports")
 	_ = os.MkdirAll(reports, 0o755)
 
-	set := settings{On: map[string]bool{"telegram": true, "youtube": true, "masque": true, "wireguard": true, "check": true, "speed": true,
+	set := settings{On: map[string]bool{"telegram": true, "youtube": true, "masque": true, "wireguard": true, "check": true, "speed": true, "ru_direct": true,
 		"ai_ChatGPT": true, "ai_Claude": true, "ai_Gemini": true, "ai_Grok": true}}
 	setPath := filepath.Join(dir, "settings.json")
 	if b, err := os.ReadFile(setPath); err == nil {
@@ -122,7 +125,7 @@ func runUI(hidden bool) (code int) {
 		}
 		picked := strings.TrimSpace(n.Custom) != ""
 		for k, v := range fix {
-			if v && k != "masque" && k != "wireguard" && k != "check" && k != "speed" && k != "special" {
+			if v && k != "masque" && k != "wireguard" && k != "check" && k != "speed" && k != "special" && k != "ru_direct" {
 				picked = true
 			}
 		}
@@ -283,6 +286,9 @@ func runUI(hidden bool) (code int) {
 			info["checks"], _ = cur.checks.Load().(string)
 			info["rx"], info["tx"] = cur.engine.Traffic()
 			info["speed"] = speed
+			if set.On["special"] && strings.TrimSpace(set.Conf) == "" {
+				info["slot"] = set.Slot%poolSize + 1
+			}
 			lost := 0
 			for _, p := range pings {
 				if p < 0 {
@@ -326,7 +332,7 @@ func runUI(hidden bool) (code int) {
 		}
 		n := set
 		if set.On["special"] { // следующий слот
-			n.Slot = set.Slot%4 + 1
+			n.Slot = set.Slot%poolSize + 1
 			n.avoid = map[string]bool{}
 		} else {
 			n.avoid = map[string]bool{cur.engine.Status().Strategy: true}
@@ -352,6 +358,29 @@ func runUI(hidden bool) (code int) {
 		}))
 	}
 	action("/console", showConsole)
+	action("/getconf", func(bool) { _ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "https://awgconfig.com").Start() })
+	mux.HandleFunc("/theme.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(themeJS)
+	})
+	themePath := filepath.Join(dir, "theme.json")
+	mux.HandleFunc("/theme", guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var m map[string]string
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&m) == nil {
+				if b, err := json.Marshal(m); err == nil {
+					_ = os.WriteFile(themePath, b, 0o600)
+				}
+			}
+			return
+		}
+		b, err := os.ReadFile(themePath)
+		if err != nil {
+			b = []byte("{}")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	}))
 	action("/autostart", func(on bool) {
 		if err := setAutostart(on); err != nil {
 			rep.say("Автозапуск: не получилось (%v)", err)
@@ -447,6 +476,7 @@ func runUI(hidden bool) (code int) {
 	go func() { // подпись значка и сообщения о подключении
 		was := ""
 		rotated := 0 // сколько слотов уже перебрали сами
+		fails := map[int]int{}
 		for range time.Tick(2 * time.Second) {
 			mu.Lock()
 			state, colo := "Отключено", ""
@@ -461,9 +491,14 @@ func runUI(hidden bool) (code int) {
 			}
 			var next *settings
 			if cur != nil && !busy && set.On["special"] && strings.TrimSpace(set.Conf) == "" {
-				if checks, _ := cur.checks.Load().(string); strings.Contains(checks, "✘") && rotated < 3 {
+				if checks, _ := cur.checks.Load().(string); strings.Contains(checks, "✘") && rotated < poolSize-1 {
+					i := set.Slot % poolSize
+					if fails[i]++; fails[i] >= 2 { // умер второй раз: заменим новым аккаунтом
+						_ = os.Remove(slotFile(dir, i))
+						fails[i] = 0
+					}
 					n := set
-					n.Slot = set.Slot%4 + 1
+					n.Slot = set.Slot%poolSize + 1
 					next = &n
 					rotated++
 				} else if checks != "" && !strings.Contains(checks, "✘") {
