@@ -1493,11 +1493,11 @@ object AiDns {
     }
 
     /** Пересобрать карту из уже сохранённых проверок (после смены своих доменов), без новой проверки серверов. */
-    fun rebuildNow(ctx: Context, onDone: (String) -> Unit) {
+    fun rebuildNow(ctx: Context, force: Boolean = true, onDone: (String) -> Unit) {
         io.execute {
             try {
                 reload(ctx)
-                val out = applyProbes(ctx, sortedProbes(loadProbes(ctx)), enabledServices(ctx), Prefs(ctx).aiDnsProvider, force = true)
+                val out = applyProbes(ctx, sortedProbes(loadProbes(ctx)), enabledServices(ctx), Prefs(ctx).aiDnsProvider, force = force)
                 onDone(out.message + if (out.needRestart) " Перезапускаю туннель…" else "")
                 if (out.needRestart && Prefs(ctx).wantConnected) restartTunnel(ctx, "авто: пересборка карты обхода")
             } catch (t: Throwable) { onDone("Ошибка: ${t.message}") }

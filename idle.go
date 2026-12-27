@@ -13,11 +13,19 @@ const idleEvery = 3
 func SetIdle(v bool) { idle.Store(v) }
 
 // idleSkip — пропустить ли этот тик монитора; n считает тики вызывающего.
-func idleSkip(n *int) bool {
-	if !idle.Load() {
+// Патч 142: busy (есть неудачная проба или идёт трафик приложений) — проверяем в полном темпе, лечение не откладывается.
+func idleSkip(n *int, busy bool) bool {
+	if !idle.Load() || busy {
 		*n = 0
 		return false
 	}
 	*n++
 	return *n%idleEvery != 0
+}
+
+// idleTraffic — шёл ли трафик приложений с прошлого тика (больше 2 КБ: мелкий фоновый шум не в счёт).
+func idleTraffic(total int64, seen *int64) bool {
+	moved := total-*seen > 2048
+	*seen = total
+	return moved
 }

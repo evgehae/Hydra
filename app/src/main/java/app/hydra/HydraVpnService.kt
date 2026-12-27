@@ -1110,11 +1110,13 @@ private fun effectiveProtocol(): String {
     private var bhSeen = -1L
     private var trapSeen = -1L
     private var proxyCheckAt = 0L
+    @Volatile private var proxyChecking = false
     @Volatile private var proxyHealAt = 0L
     private val proxyFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** Прокси обхода ИИ ходят мимо туннеля, ядро их не видит: раз в 5 минут проверяем, открывается ли 443. */
+    /** Прокси обхода ИИ ходят мимо туннеля, ядро их не видит: раз в минуту проверяем, открывается ли 443. */
     private fun checkDirectProxies() {
+        proxyChecking = true
         Thread {
             try {
                 // патч 141: если мимо туннеля не открывается даже 1.1.1.1, связи нет — прокси не виноваты
@@ -1128,27 +1130,35 @@ private fun effectiveProtocol(): String {
                 if (!online) return@Thread
                 val notes = getSharedPreferences("proxy_notes", MODE_PRIVATE)
                 for (ip in AiDns.proxyRoutes(applicationContext).take(8)) {
-                    val s = java.net.Socket()
-                    val ok = try {
-                        s.bind(java.net.InetSocketAddress(0))
-                        protect(s)
-                        s.connect(java.net.InetSocketAddress(ip, 443), 5000)
-                        true
-                    } catch (_: Exception) { false } finally { try { s.close() } catch (_: Exception) {} }
-                    val n = if (ok) 0 else (proxyFails[ip] ?: 0) + 1
-                    // два провала подряд; записываем один раз, пока не оживёт
-                    if (n == 2 && System.currentTimeMillis() - notes.getLong(ip, 0L) > 86_400_000L) {
+                    fun opens(): Boolean {
+                        val s = java.net.Socket()
+                        return try {
+                            s.bind(java.net.InetSocketAddress(0))
+                            protect(s)
+                            s.connect(java.net.InetSocketAddress(ip, 443), 5000)
+                            true
+                        } catch (_: Exception) { false } finally { try { s.close() } catch (_: Exception) {} }
+                    }
+                    var ok = opens()
+                    // патч 142: не ждём следующего круга — перепроверяем сразу и лечим
+                    if (!ok) { Thread.sleep(2000); ok = opens() }
+                    val n = if (ok) 0 else (proxyFails[ip] ?: 0) + 2
+                    // два провала подряд; в отчёт не чаще раза в сутки, лечение — каждый раз
+                    if (n >= 2 && System.currentTimeMillis() - notes.getLong(ip, 0L) > 86_400_000L) {
                         notes.edit().putLong(ip, System.currentTimeMillis()).apply()
                         mobile.Mobile.trapNote("прямой прокси обхода ИИ не отвечает: $ip:443")
                     }
                     proxyFails[ip] = n
-                    // умер прямой прокси — подбираем другой, не чаще раза в полчаса
-                    if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 1_800_000L) {
+                    // умер прямой прокси — сразу подбираем другой (пауза минута, чтобы не крутиться впустую); туннель не рвём
+                    if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 60_000L) {
                         proxyHealAt = System.currentTimeMillis()
-                        AiDns.rebuildNow(applicationContext) { jlog("🩺 прокси ИИ заменяю: $it") }
+                        AiDns.rebuildNow(applicationContext, force = false) { jlog("🩺 прокси ИИ заменяю: $it") }
                     }
                 }
-            } catch (_: Throwable) { }
+            } catch (_: Throwable) {
+            } finally {
+                proxyChecking = false
+            }
         }.start()
     }
     private var crashChecked = false
@@ -1167,7 +1177,7 @@ private fun effectiveProtocol(): String {
         if (trapSeen >= 0L && traps > trapSeen) android.os.Handler(mainLooper).postDelayed(
             { ReportSender.send(applicationContext, "ловушка") }, 120_000L)
         trapSeen = traps
-        if (now - proxyCheckAt > 300_000L) { proxyCheckAt = now; checkDirectProxies() }
+        if (now - proxyCheckAt > (if (screenOff) 300_000L else 60_000L) && !proxyChecking) { proxyCheckAt = now; checkDirectProxies() }
         if (bh > bhSeen) {
             bhSeen = bh
             ReportSender.send(this, "чёрная дыра") // патч 120

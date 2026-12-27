@@ -385,6 +385,7 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 	tried := map[string]time.Time{}
 	bad, sbBad, ticks, tcpBad := 0, 0, 0, 0
 	idleTicks := 0
+	var idleSeen int64
 	nextSb := time.Now().Add(8 * time.Second) // сначала стабилизируем основной, потом резерв
 	lastLearn := time.Time{}
 	lastBeat := time.Now()
@@ -580,7 +581,8 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 				restart = true
 				return
 			}
-			if idleSkip(&idleTicks) {
+			irx, itx := e.Traffic()
+			if idleSkip(&idleTicks, bad > 0 || idleTraffic(int64(irx+itx), &idleSeen)) {
 				continue
 			}
 			ticks++
