@@ -1,50 +1,17 @@
 package app.hydra
 
 import android.content.Context
-import android.content.Intent
-import android.net.TrafficStats
-import android.net.Uri
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import android.graphics.Typeface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.sin
 
-/** Патч 136: оформление — цвет, фон, шрифт, ползунок и что показывать на главном. Меняется сразу. */
+/** Патч 136/138: всё оформление в одном месте. Меняется сразу, хранится отдельно от настроек VPN. */
 object Look {
     class Choice(val code: String, val label: String)
 
@@ -52,172 +19,184 @@ object Look {
         "blue" to Color(0xFF2F6BFF), "cyan" to Color(0xFF0FA3C8), "violet" to Color(0xFF8B5CF6),
         "pink" to Color(0xFFE0479E), "green" to Color(0xFF2E9E5B), "orange" to Color(0xFFE87B1E), "red" to Color(0xFFD93A3A),
     )
-    val backgrounds = listOf(Choice("black", "Чёрный"), Choice("blue", "Синий, как на Windows"), Choice("violet", "Фиолетовый"), Choice("graphite", "Графит"))
-    val fonts = listOf(Choice("default", "Обычный"), Choice("serif", "С засечками"), Choice("mono", "Моноширинный"), Choice("cursive", "Рукописный"))
-    val toggles = listOf(Choice("classic", "Ползунок"), Choice("power", "Круглая кнопка"), Choice("square", "Квадратный ползунок"))
+    val backgrounds = listOf(
+        Choice("black", "AMOLED чёрный"), Choice("blue", "Синий, как на Windows"), Choice("violet", "Фиолетовый"),
+        Choice("graphite", "Графит"), Choice("blood", "Кровавый"), Choice("toxic", "Ядовитый лес"),
+        Choice("ocean", "Океан"), Choice("sunset", "Закат"), Choice("custom", "Свой цвет"),
+    )
+    val effects = listOf(
+        Choice("none", "Нет"), Choice("snow", "Снегопад"), Choice("stars", "Звёзды"), Choice("fireworks", "Салют"),
+        Choice("sparks", "Искры снизу"), Choice("bubbles", "Пузыри"), Choice("rain", "Дождь"),
+        Choice("matrix", "Матрица"), Choice("aurora", "Северное сияние"),
+    )
+    val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"))
+    val eyes = listOf(
+        Choice("none", "Без глаз"), Choice("evil", "Злые с ухмылкой"), Choice("cartoon", "Мультяшные"),
+        Choice("cat", "Кошачьи"), Choice("cyclops", "Циклоп"), Choice("robot", "Робот"),
+    )
+    val titles = listOf(
+        Choice("classic", "Обычный"), Choice("fire", "Огонь переливается"), Choice("rainbow", "Радуга"),
+        Choice("neon", "Неон пульсирует"), Choice("ice", "Лёд"), Choice("glitch", "Помехи"),
+    )
+    val fonts = listOf(
+        Choice("default", "Обычный"), Choice("serif", "С засечками"), Choice("mono", "Моноширинный"),
+        Choice("cursive", "Рукописный"), Choice("condensed", "Узкий"), Choice("light", "Тонкий"), Choice("black", "Жирный"),
+        Choice("casual", "Небрежный"), Choice("smallcaps", "Капителью"),
+        Choice("RussoOne-Regular", "Russo One"), Choice("Lobster-Regular", "Lobster"), Choice("Pacifico-Regular", "Pacifico"),
+        Choice("Neucha", "От руки"), Choice("PressStart2P-Regular", "8 бит"),
+        Choice("RubikGlitch-Regular", "Глитч"), Choice("RubikWetPaint-Regular", "Потёки краски"),
+    )
+    val toggles = listOf(
+        Choice("classic", "Ползунок"), Choice("square", "Квадратный"), Choice("power", "Круглая кнопка"),
+        Choice("ring", "Кнопка с вращением"), Choice("orbit", "Орбита"), Choice("star", "Крутящаяся звезда"),
+        Choice("neon", "Неоновый"), Choice("eye", "Глаз открывается"),
+    )
+    val shapes = listOf(Choice("sharp", "Прямые"), Choice("soft", "Мягкие"), Choice("round", "Круглые"), Choice("cut", "Срезанные"))
+    val borders = listOf(Choice("none", "Без рамки"), Choice("accent", "Цветная"), Choice("neon", "Неоновая"), Choice("rainbow", "Бегущая радуга"))
+    val transitions = listOf(Choice("none", "Без анимации"), Choice("fade", "Плавно"), Choice("slide", "Сдвиг"), Choice("zoom", "Увеличение"))
     val blocks = listOf(
         "meters" to "Скорость и качество", "colo" to "Дата-центр и пинг", "switch" to "Кнопка «Сменить конфиг»",
         "services" to "Статус Telegram и YouTube", "ai" to "Карточка обхода ИИ",
     )
+    val settingsSections = listOf(
+        "apps" to "Приложения и сайты", "conn" to "Подключение", "colo" to "Серверы (дата-центры)",
+        "work" to "Работа в фоне", "expert" to "Для опытных", "notif" to "Уведомления",
+        "backup" to "Бэкап и тест", "other" to "Прочее",
+    )
+    // свои цвета: ключ -> название; пока не выбран, берётся цвет темы
+    val colorKeys = listOf(
+        "accent" to "Основной цвет", "on" to "Ползунок включён", "thumb" to "Кружок ползунка",
+        "title" to "Надпись WARP", "subtitle" to "Надпись CLAUDE", "text" to "Текст", "card" to "Окошки и строки",
+        "bg" to "Фон (верх)", "bg2" to "Фон (низ)", "fx" to "Снег и частицы", "eyes" to "Глаза", "snake" to "Змея и паук",
+    )
 
-    var accent by mutableStateOf("blue")
     var background by mutableStateOf("black")
+    var effect by mutableStateOf("none")
+    var creature by mutableStateOf("none")
+    var eye by mutableStateOf("none")
+    var title by mutableStateOf("fire")
     var font by mutableStateOf("default")
     var toggle by mutableStateOf("classic")
+    var shape by mutableStateOf("soft")
+    var border by mutableStateOf("none")
+    var transition by mutableStateOf("fade")
+    var animate by mutableStateOf(true)
     var hidden by mutableStateOf(setOf<String>())
+    var order by mutableStateOf(settingsSections.map { it.first })
+    var colors by mutableStateOf(mapOf<String, Int>())
+
+    // палец на экране: за ним следят глаза
+    var touch by mutableStateOf(Offset.Zero)
+    var touchAt = 0L
+
+    private var app: Context? = null
+    private val families = HashMap<String, FontFamily>()
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("look", Context.MODE_PRIVATE)
 
     fun load(ctx: Context) {
+        app = ctx.applicationContext
         val p = sp(ctx)
-        accent = p.getString("accent", "blue") ?: "blue"
-        background = p.getString("background", "black") ?: "black"
-        font = p.getString("font", "default") ?: "default"
-        toggle = p.getString("toggle", "classic") ?: "classic"
-        hidden = (p.getString("hidden", "") ?: "").split(',').filter { it.isNotEmpty() }.toSet()
+        fun s(k: String, d: String) = p.getString(k, d) ?: d
+        background = s("background", "black"); effect = s("effect", "none"); creature = s("creature", "none")
+        eye = s("eye", "none"); title = s("title", "fire"); font = s("font", "default"); toggle = s("toggle", "classic")
+        shape = s("shape", "soft"); border = s("border", "none"); transition = s("transition", "fade")
+        animate = p.getBoolean("animate", true)
+        hidden = s("hidden", "").split(',').filter { it.isNotEmpty() }.toSet()
+        val all = settingsSections.map { it.first }
+        val saved = s("order", "").split(',').filter { it in all }.distinct()
+        order = saved + all.filter { it !in saved }
+        val map = HashMap<String, Int>()
+        for ((key, _) in colorKeys) if (p.contains("c_$key")) map[key] = p.getInt("c_$key", 0)
+        // патч 136 хранил цвет кодом
+        if ("accent" !in map) accents.firstOrNull { it.first == p.getString("accent", "") }?.let { map["accent"] = it.second.toArgb() }
+        colors = map
     }
 
-    fun save(ctx: Context) {
-        sp(ctx).edit().putString("accent", accent).putString("background", background).putString("font", font)
-            .putString("toggle", toggle).putString("hidden", hidden.joinToString(",")).apply()
+    fun save() {
+        val ctx = app ?: return
+        val e = sp(ctx).edit().clear()
+            .putString("background", background).putString("effect", effect).putString("creature", creature)
+            .putString("eye", eye).putString("title", title).putString("font", font).putString("toggle", toggle)
+            .putString("shape", shape).putString("border", border).putString("transition", transition)
+            .putBoolean("animate", animate).putString("hidden", hidden.joinToString(","))
+            .putString("order", order.joinToString(","))
+        for ((k, v) in colors) e.putInt("c_$k", v)
+        e.apply()
     }
 
     fun shows(block: String) = block !in hidden
 
-    val accentColor: Color get() = accents.firstOrNull { it.first == accent }?.second ?: Color(0xFF2F6BFF)
+    fun color(key: String, fallback: Color): Color = colors[key]?.let { Color(it) } ?: fallback
 
-    val family: FontFamily get() = when (font) {
-        "serif" -> FontFamily.Serif
-        "mono" -> FontFamily.Monospace
-        "cursive" -> FontFamily.Cursive
-        else -> FontFamily.Default
+    fun setColor(key: String, value: Color?) {
+        colors = if (value == null) colors - key else colors + (key to value.toArgb())
+        save()
     }
 
-    val brush: Brush get() = when (background) {
-        "blue" -> Brush.verticalGradient(listOf(Color(0xFF12305C), Color(0xFF07142B), Color.Black))
-        "violet" -> Brush.verticalGradient(listOf(Color(0xFF2A1650), Color(0xFF120A26), Color.Black))
-        "graphite" -> Brush.verticalGradient(listOf(Color(0xFF22262B), Color(0xFF101214)))
-        else -> Brush.verticalGradient(listOf(Color.Black, Color.Black))
+    fun move(id: String, up: Boolean) {
+        val list = order.toMutableList()
+        val i = list.indexOf(id)
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j < 0 || j >= list.size) return
+        list[i] = list[j]; list[j] = id
+        order = list
+        save()
     }
-}
 
-@Composable
-fun LookScreen(onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    var dlg by remember { mutableStateOf("") }
-    fun label(list: List<Look.Choice>, code: String) = list.firstOrNull { it.code == code }?.label ?: code
+    val accentColor: Color get() = color("accent", Color(0xFF2F6BFF))
 
-    SubPage("Оформление", onBack = onBack) {
-        SectionLabel("Цвет")
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Look.accents.forEach { (code, color) ->
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(color)
-                        .border(if (Look.accent == code) 3.dp else 0.dp, if (Look.accent == code) Color.White else color, CircleShape)
-                        .clickable { Look.accent = code; Look.save(ctx) }
-                )
+    fun familyOf(code: String): FontFamily = families.getOrPut(code) {
+        fun sys(name: String) = FontFamily(Typeface.create(name, Typeface.NORMAL))
+        when (code) {
+            "default" -> FontFamily.Default
+            "serif" -> FontFamily.Serif
+            "mono" -> FontFamily.Monospace
+            "cursive" -> FontFamily.Cursive
+            "condensed" -> sys("sans-serif-condensed")
+            "light" -> sys("sans-serif-light")
+            "black" -> sys("sans-serif-black")
+            "casual" -> sys("casual")
+            "smallcaps" -> sys("sans-serif-smallcaps")
+            else -> try {
+                FontFamily(Typeface.createFromAsset(app!!.assets, "fonts/$code.ttf"))
+            } catch (t: Throwable) {
+                FontFamily.Default
             }
         }
-        SectionLabel("Вид")
-        SettingRow("Фон", value = label(Look.backgrounds, Look.background), onClick = { dlg = "bg" })
-        SettingRow("Шрифт", value = label(Look.fonts, Look.font), onClick = { dlg = "font" })
-        SettingRow("Ползунок", value = label(Look.toggles, Look.toggle), onClick = { dlg = "toggle" })
-        SectionLabel("Что показывать на главном")
-        Look.blocks.forEach { (code, title) ->
-            SettingSwitchRow(title, checked = Look.shows(code), onChange = { on ->
-                Look.hidden = if (on) Look.hidden - code else Look.hidden + code
-                Look.save(ctx)
-            })
-        }
-        TextButton(onClick = {
-            Look.accent = "blue"; Look.background = "black"; Look.font = "default"; Look.toggle = "classic"
-            Look.hidden = emptySet(); Look.save(ctx)
-        }) { Text("Вернуть как было") }
     }
 
-    val options = when (dlg) { "bg" -> Look.backgrounds; "font" -> Look.fonts; "toggle" -> Look.toggles; else -> null }
-    if (options != null) {
-        val selected = when (dlg) { "bg" -> Look.background; "font" -> Look.font; else -> Look.toggle }
-        ChoiceDialog(
-            title = when (dlg) { "bg" -> "Фон"; "font" -> "Шрифт"; else -> "Ползунок" },
-            options = options.map { it.code to it.label },
-            selected = selected,
-            onPick = { code ->
-                when (dlg) { "bg" -> Look.background = code; "font" -> Look.font = code; else -> Look.toggle = code }
-                Look.save(ctx)
-                dlg = ""
-            },
-            onDismiss = { dlg = "" },
-        )
-    }
-}
+    val family: FontFamily get() = familyOf(font)
 
-/** Живая скорость (трафик самой Гидры, то есть всё, что идёт через туннель) и качество по пингу. */
-@Composable
-fun MetersPanel(rttMs: Int) {
-    val ctx = LocalContext.current
-    var down by remember { mutableStateOf(0f) }
-    var upl by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val uid = android.os.Process.myUid()
-        var rx = TrafficStats.getUidRxBytes(uid)
-        var tx = TrafficStats.getUidTxBytes(uid)
-        var at = android.os.SystemClock.elapsedRealtime()
-        while (true) {
-            delay(1000)
-            val r = TrafficStats.getUidRxBytes(uid)
-            val t = TrafficStats.getUidTxBytes(uid)
-            val now = android.os.SystemClock.elapsedRealtime()
-            val ms = (now - at).coerceAtLeast(1)
-            down = (r - rx).coerceAtLeast(0) * 8f / ms / 1000f
-            upl = (t - tx).coerceAtLeast(0) * 8f / ms / 1000f
-            rx = r; tx = t; at = now
-        }
-    }
-    val score = if (rttMs <= 0) 0 else (100 - (rttMs - 20) / 6).coerceIn(5, 100)
-    val word = when {
-        rttMs <= 0 -> "нет данных"
-        score >= 80 -> "отлично"
-        score >= 60 -> "хорошо"
-        score >= 40 -> "средне"
-        else -> "слабо"
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            // шкала логарифмическая: и 1, и 100 Мбит/с видны
-            Gauge((ln(1f + down) / ln(101f)).coerceIn(0f, 1f), "%.1f".format(down), "Мбит/с · ↑ %.1f".format(upl))
-            Gauge(score / 100f, if (rttMs > 0) score.toString() else "—", "$word · пинг $rttMs мс")
-        }
-        TextButton(onClick = {
-            try {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://speed.cloudflare.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (t: Throwable) { }
-        }) { Text("Замерить максимум (в браузере)") }
-    }
-}
+    private fun gradient(a: Long, b: Long): Pair<Color, Color> = Color(a) to Color(b)
 
-@Composable
-private fun Gauge(part: Float, value: String, caption: String) {
-    val color = Look.accentColor
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(104.dp)) {
-                val w = 8.dp.toPx()
-                val box = Size(size.width - w, size.height - w)
-                val corner = Offset(w / 2, w / 2)
-                drawArc(Color(0xFF2C2C2C), 135f, 270f, false, corner, box, style = Stroke(w, cap = StrokeCap.Round))
-                drawArc(color, 135f, 270f * part, false, corner, box, style = Stroke(w, cap = StrokeCap.Round))
-                val a = Math.toRadians((135f + 270f * part).toDouble())
-                val r = size.width / 2 - w * 2
-                val c = Offset(size.width / 2, size.height / 2)
-                drawLine(Color.White, c, Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()), 2.dp.toPx(), StrokeCap.Round)
-                drawCircle(color, 4.dp.toPx(), c)
-            }
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 50.dp))
+    val brush: Brush get() {
+        val (top, bottom) = when (background) {
+            "blue" -> gradient(0xFF12305C, 0xFF050D1C)
+            "violet" -> gradient(0xFF2A1650, 0xFF07040F)
+            "graphite" -> gradient(0xFF22262B, 0xFF101214)
+            "blood" -> gradient(0xFF4A0A0E, 0xFF080000)
+            "toxic" -> gradient(0xFF0E3B1C, 0xFF010704)
+            "ocean" -> gradient(0xFF06454F, 0xFF021016)
+            "sunset" -> gradient(0xFF5A2250, 0xFF2A0F08)
+            "custom" -> color("bg", Color(0xFF12305C)) to color("bg2", Color.Black)
+            else -> Color.Black to Color.Black
         }
-        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return Brush.verticalGradient(listOf(top, bottom))
+    }
+
+    /** Готовые наборы: одним нажатием. */
+    fun preset(code: String) {
+        colors = mapOf(); background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
+        font = "default"; toggle = "classic"; shape = "soft"; border = "none"; transition = "fade"; animate = true
+        fun c(vararg p: Pair<String, Long>) { colors = p.associate { it.first to Color(it.second).toArgb() } }
+        when (code) {
+            "newyear" -> { background = "blue"; effect = "snow"; title = "ice"; toggle = "star"; border = "neon"; c("accent" to 0xFFD93A3A, "on" to 0xFF1F9D55) }
+            "halloween" -> { background = "toxic"; effect = "sparks"; creature = "both"; eye = "evil"; font = "RubikWetPaint-Regular"; toggle = "eye"; border = "neon"; c("accent" to 0xFF57E32C, "eyes" to 0xFF8CFF2E, "snake" to 0xFF3FBF3F) }
+            "neon" -> { background = "violet"; effect = "stars"; title = "neon"; toggle = "neon"; border = "rainbow"; transition = "zoom"; c("accent" to 0xFFFF2EC4) }
+            "matrix" -> { effect = "matrix"; title = "glitch"; font = "mono"; shape = "sharp"; border = "accent"; toggle = "square"; c("accent" to 0xFF22C55E, "text" to 0xFFB9FFC9, "title" to 0xFF39FF6A) }
+            "quiet" -> { title = "classic"; animate = false; transition = "none" }
+        }
+        save()
     }
 }

@@ -1,5 +1,14 @@
 package app.hydra
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.AnimatedContent
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
@@ -162,36 +171,49 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
-        when (stack.last()) {
-            Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) }, onLook = { go(Dest.Look) })
-            Dest.SpecialWarp -> SpecialWarpScreen(
-                prefs = prefs,
-                pool = warpPool,
-                vpn = vpn,
-                onBack = { back() },
-            )
-            Dest.Advanced -> AdvancedScreen(
-                prefs, account, vpn,
-                onBack = { back() },
-                onApps = { go(Dest.Apps) },
-                onRoutes = { go(Dest.Routes) },
-                onDns = { go(Dest.Dns) },
-                onAiDns = { go(Dest.AiDns) },
-                onResetAll = onLanguageChanged,
-                onLanguageChanged = onLanguageChanged,
-                onSpecialWarp = { go(Dest.SpecialWarp) },
-            )
-            Dest.Dns -> DnsScreen(prefs, vpn, onBack = { back() })
-            Dest.Routes -> RoutesScreen(prefs, vpn, onBack = { back() })
-            Dest.Apps -> SubPage(stringResource(R.string.conn_apps), onBack = { back() }, scroll = false) { AppsScreen(prefs) }
-            Dest.Diag -> DiagnosticsScreen(
-                prefs, account, vpn, onBack = { back() },
-                onErrors = { go(Dest.Errors) }, onJournal = { go(Dest.Journal) }
-            )
-            Dest.Errors -> ErrorsScreen(onBack = { back() })
-            Dest.Journal -> JournalScreen(onBack = { back() })
-            Dest.AiDns -> AiDnsScreen(prefs, vpn, onBack = { back() })
-            Dest.Look -> LookScreen(onBack = { back() })
+        AnimatedContent(
+            targetState = stack.last(),
+            transitionSpec = {
+                when (if (Look.animate) Look.transition else "none") {
+                    "fade" -> fadeIn() togetherWith fadeOut()
+                    "slide" -> (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it / 2 } + fadeOut())
+                    "zoom" -> (scaleIn(initialScale = 0.8f) + fadeIn()) togetherWith fadeOut()
+                    else -> EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            label = "nav",
+        ) { dest ->
+            when (dest) {
+                Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) }, onLook = { go(Dest.Look) })
+                Dest.SpecialWarp -> SpecialWarpScreen(
+                    prefs = prefs,
+                    pool = warpPool,
+                    vpn = vpn,
+                    onBack = { back() },
+                )
+                Dest.Advanced -> AdvancedScreen(
+                    prefs, account, vpn,
+                    onBack = { back() },
+                    onApps = { go(Dest.Apps) },
+                    onRoutes = { go(Dest.Routes) },
+                    onDns = { go(Dest.Dns) },
+                    onAiDns = { go(Dest.AiDns) },
+                    onResetAll = onLanguageChanged,
+                    onLanguageChanged = onLanguageChanged,
+                    onSpecialWarp = { go(Dest.SpecialWarp) },
+                )
+                Dest.Dns -> DnsScreen(prefs, vpn, onBack = { back() })
+                Dest.Routes -> RoutesScreen(prefs, vpn, onBack = { back() })
+                Dest.Apps -> SubPage(stringResource(R.string.conn_apps), onBack = { back() }, scroll = false) { AppsScreen(prefs) }
+                Dest.Diag -> DiagnosticsScreen(
+                    prefs, account, vpn, onBack = { back() },
+                    onErrors = { go(Dest.Errors) }, onJournal = { go(Dest.Journal) }
+                )
+                Dest.Errors -> ErrorsScreen(onBack = { back() })
+                Dest.Journal -> JournalScreen(onBack = { back() })
+                Dest.AiDns -> AiDnsScreen(prefs, vpn, onBack = { back() })
+                Dest.Look -> LookScreen(onBack = { back() })
+            }
         }
     }
 }

@@ -226,9 +226,8 @@ fun AdvancedScreen(
     )
     val engine = remember { try { mobile.Mobile.version() } catch (t: Throwable) { "n/a" } }
 
-    SubPage(stringResource(R.string.menu_advanced), onBack) {
-        SectionLabel(stringResource(R.string.adv_sec_apps))
-        RowDivider()
+    val bodies = mapOf<String, @Composable () -> Unit>(
+        "apps" to {
         SettingRow(stringResource(R.string.conn_apps), onClick = onApps)
         var ruDirect by remember { mutableStateOf(prefs.ruDirect) }
         SettingSwitchRow(
@@ -240,8 +239,8 @@ fun AdvancedScreen(
         )
         SettingRow(stringResource(R.string.conn_routes), onClick = onRoutes)
         SettingRow("DNS и обход ИИ", subtitle = "Smart DNS для ChatGPT/Claude/Grok/Gemini + свой DNS туннеля", onClick = onAiDns)
-
-        SectionLabel(stringResource(R.string.adv_sec_conn))
+        },
+        "conn" to {
 
         // PATCH34: Особые подключения
         SettingRow(
@@ -249,6 +248,99 @@ fun AdvancedScreen(
             subtitle = if (prefs.specialWarpMode) "Включено · WARP-пул" else "WARP-пул с автопроверкой YouTube и Telegram",
             onClick = onSpecialWarp,
         )
+        SettingSwitchRow(
+            "Туннель для Telegram (бета)",
+            "Второй туннель только для Telegram через другой дата-центр (FRA, AMS, ARN, RIX, HKG), остальное идёт через основной. Гидра сама находит и проверяет аккаунт и вход, при сбое заменяет.",
+            tgTunnel
+        ) {
+            tgTunnel = it
+            prefs.tgTunnel = it
+            vpn.restartIfActive()
+        }
+        SettingRow(stringResource(R.string.conn_proto), subtitle = stringResource(R.string.proto_hint),
+            value = protoOpts.firstOrNull { it.first == proto }?.second, onClick = { dlg = "proto" })
+        SettingRow(stringResource(R.string.channel_title), subtitle = stringResource(R.string.channel_hint),
+            value = channelOpts.firstOrNull { it.first == channel }?.second, onClick = { dlg = "channel" })
+        val forgetCtx = LocalContext.current
+        SettingRow(
+            stringResource(R.string.forget_net_title),
+            stringResource(R.string.forget_net_sub),
+            onClick = {
+                Prefs(forgetCtx).clearAllCellWifi()
+                Thread {
+                    try { mobile.Mobile.forgetCurrentNet(forgetCtx.filesDir.absolutePath) } catch (t: Throwable) { }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { vpn.restartIfActive() }
+                }.start()
+            }
+        )
+        },
+        "colo" to {
+        SettingRow(stringResource(R.string.colo_block), value = block.ifEmpty { none }, onClick = { dlg = "block" })
+        SettingRow(stringResource(R.string.colo_allow), value = allow.ifEmpty { none }, onClick = { dlg = "allow" })
+        SettingRow(
+            "Пресет ДЦ: Европа",
+            subtitle = "HEL, FRA, AMS, ARN — не жёсткий запрет остальных, если включён fallback",
+            value = "применить",
+            onClick = {
+                allow = "HEL,FRA,AMS,ARN"
+                prefs.allowColos = allow
+                Toast.makeText(ctx, "Разрешены: HEL, FRA, AMS, ARN", Toast.LENGTH_SHORT).show()
+                vpn.restartIfActive()
+            }
+        )
+        SettingSwitchRow(stringResource(R.string.fallback_any), stringResource(R.string.fallback_hint), fallback) {
+            fallback = it
+            prefs.fallbackAny = it
+            vpn.restartIfActive()
+        }
+        SettingRow(stringResource(R.string.colo_reset), onClick = {
+            block = prefs.defaultBlockedColos()
+            prefs.blockedColos = block
+            allow = ""
+            prefs.allowColos = ""
+            vpn.restartIfActive()
+        })
+        NoteText(stringResource(R.string.colo_hint))
+        },
+        "work" to {
+        SettingSwitchRow(stringResource(R.string.settings_autostart), stringResource(R.string.persist_hint), auto) {
+            auto = it
+            prefs.autoStart = it
+        }
+        SettingRow(stringResource(R.string.btn_always_on), onClick = openVpnSettings)
+        SettingRow(stringResource(R.string.btn_battery), onClick = openBattery)
+        if (isMiui) SettingRow(stringResource(R.string.btn_autostart_xiaomi), onClick = openAutostart)
+        NoteText(stringResource(R.string.kill_info))
+
+        SettingSwitchRow(
+            stringResource(R.string.heal_auto),
+            stringResource(R.string.heal_auto_sub),
+            autoHeal
+        ) {
+            autoHeal = it
+            prefs.autoHeal = it
+        }
+        if (hasRoot) {
+            SettingSwitchRow(
+                stringResource(R.string.heal_root),
+                stringResource(R.string.heal_root_sub),
+                rootHeal
+            ) {
+                rootHeal = it
+                prefs.rootHealEnhanced = it
+            }
+        }
+        SettingSwitchRow(
+            "Профиль ТВ / приставки",
+            "Длиннее таймауты, спокойнее гонка, упор на стабильность",
+            tvProfile
+        ) {
+            tvProfile = it
+            prefs.tvProfile = it
+            vpn.restartIfActive()
+        }
+        },
+        "expert" to {
         SettingSwitchRow(stringResource(R.string.adv_parallel), stringResource(R.string.adv_parallel_sub), parallel) {
             parallel = it
             prefs.parallel = it
@@ -306,28 +398,6 @@ fun AdvancedScreen(
             prefs.tgGate = it
             vpn.restartIfActive()
         }
-        SettingSwitchRow(
-            "Туннель для Telegram (бета)",
-            "Второй туннель только для Telegram через другой дата-центр (FRA, AMS, ARN, RIX, HKG), остальное идёт через основной. Гидра сама находит и проверяет аккаунт и вход, при сбое заменяет.",
-            tgTunnel
-        ) {
-            tgTunnel = it
-            prefs.tgTunnel = it
-            vpn.restartIfActive()
-        }
-        SettingSwitchRow(
-            "Делиться опытом (обезличенно)",
-            "Раз в сутки Гидра отправляет в общую базу, какие входы и дата-центры работали у твоего оператора: коды операторов, ID стратегий, версии приложения и Android, случайный номер установки. Телефон, адреса, список приложений и Wi-Fi не передаются. Из общей базы приходят подсказки для всех установок и новых сборок.",
-            shareExp
-        ) {
-            shareExp = it
-            Telemetry.setEnabled(ctx, it)
-            if (it) Telemetry.sendNow(ctx) { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
-        }
-        SettingRow(stringResource(R.string.conn_proto), subtitle = stringResource(R.string.proto_hint),
-            value = protoOpts.firstOrNull { it.first == proto }?.second, onClick = { dlg = "proto" })
-        SettingRow(stringResource(R.string.channel_title), subtitle = stringResource(R.string.channel_hint),
-            value = channelOpts.firstOrNull { it.first == channel }?.second, onClick = { dlg = "channel" })
         SettingRow(
             stringResource(R.string.conn_sni), stringResource(R.string.conn_sni_sub),
             value = if (sni.isEmpty()) "авто" else sni, onClick = { dlg = "sni" }
@@ -386,61 +456,6 @@ fun AdvancedScreen(
                 onClick = { dlg = "hs_timeout" }
             )
         }
-        val forgetCtx = LocalContext.current
-        SettingRow(
-            stringResource(R.string.forget_net_title),
-            stringResource(R.string.forget_net_sub),
-            onClick = {
-                Prefs(forgetCtx).clearAllCellWifi()
-                Thread {
-                    try { mobile.Mobile.forgetCurrentNet(forgetCtx.filesDir.absolutePath) } catch (t: Throwable) { }
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { vpn.restartIfActive() }
-                }.start()
-            }
-        )
-
-        SectionLabel(stringResource(R.string.colo_title))
-        RowDivider()
-        SettingRow(stringResource(R.string.colo_block), value = block.ifEmpty { none }, onClick = { dlg = "block" })
-        SettingRow(stringResource(R.string.colo_allow), value = allow.ifEmpty { none }, onClick = { dlg = "allow" })
-        SettingRow(
-            "Пресет ДЦ: Европа",
-            subtitle = "HEL, FRA, AMS, ARN — не жёсткий запрет остальных, если включён fallback",
-            value = "применить",
-            onClick = {
-                allow = "HEL,FRA,AMS,ARN"
-                prefs.allowColos = allow
-                Toast.makeText(ctx, "Разрешены: HEL, FRA, AMS, ARN", Toast.LENGTH_SHORT).show()
-                vpn.restartIfActive()
-            }
-        )
-        SettingSwitchRow(stringResource(R.string.fallback_any), stringResource(R.string.fallback_hint), fallback) {
-            fallback = it
-            prefs.fallbackAny = it
-            vpn.restartIfActive()
-        }
-        SettingRow(stringResource(R.string.colo_reset), onClick = {
-            block = prefs.defaultBlockedColos()
-            prefs.blockedColos = block
-            allow = ""
-            prefs.allowColos = ""
-            vpn.restartIfActive()
-        })
-        NoteText(stringResource(R.string.colo_hint))
-
-        SectionLabel(stringResource(R.string.persist_title))
-        RowDivider()
-        SettingSwitchRow(stringResource(R.string.settings_autostart), stringResource(R.string.persist_hint), auto) {
-            auto = it
-            prefs.autoStart = it
-        }
-        SettingRow(stringResource(R.string.btn_always_on), onClick = openVpnSettings)
-        SettingRow(stringResource(R.string.btn_battery), onClick = openBattery)
-        if (isMiui) SettingRow(stringResource(R.string.btn_autostart_xiaomi), onClick = openAutostart)
-        NoteText(stringResource(R.string.kill_info))
-
-        SectionLabel("Root и стабильность")
-        RowDivider()
         if (hasRoot) {
             SettingSwitchRow(
                 "Использовать root (iptables/nftables)",
@@ -467,38 +482,8 @@ fun AdvancedScreen(
             prefs.stabilityMode = it
             vpn.restartIfActive()
         }
-        SectionLabel(stringResource(R.string.heal_title))
-        RowDivider()
-        SettingSwitchRow(
-            stringResource(R.string.heal_auto),
-            stringResource(R.string.heal_auto_sub),
-            autoHeal
-        ) {
-            autoHeal = it
-            prefs.autoHeal = it
-        }
-        if (hasRoot) {
-            SettingSwitchRow(
-                stringResource(R.string.heal_root),
-                stringResource(R.string.heal_root_sub),
-                rootHeal
-            ) {
-                rootHeal = it
-                prefs.rootHealEnhanced = it
-            }
-        }
-        SettingSwitchRow(
-            "Профиль ТВ / приставки",
-            "Длиннее таймауты, спокойнее гонка, упор на стабильность",
-            tvProfile
-        ) {
-            tvProfile = it
-            prefs.tvProfile = it
-            vpn.restartIfActive()
-        }
-
-        SectionLabel(stringResource(R.string.notif_section))
-        RowDivider()
+        },
+        "notif" to {
         SettingSwitchRow(stringResource(R.string.notify_status), "", notifyStatus) {
             notifyStatus = it; prefs.notifyStatus = it
         }
@@ -508,8 +493,8 @@ fun AdvancedScreen(
         SettingSwitchRow(stringResource(R.string.notify_errors), "", notifyErrors) {
             notifyErrors = it; prefs.notifyErrors = it
         }
-
-        ExpandableSection("Бэкап и тест", initiallyExpanded = false) {
+        },
+        "backup" to {
             RowDivider()
             SettingRow(stringResource(R.string.export_full), onClick = { dlg = "export_full" })
             SettingRow(stringResource(R.string.import_full), onClick = { dlg = "import_full" })
@@ -530,9 +515,17 @@ fun AdvancedScreen(
                 openBackupImport.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
             })
             SettingRow(stringResource(R.string.speed_test), onClick = { dlg = "speed" })
+        },
+        "other" to {
+        SettingSwitchRow(
+            "Делиться опытом (обезличенно)",
+            "Раз в сутки Гидра отправляет в общую базу, какие входы и дата-центры работали у твоего оператора: коды операторов, ID стратегий, версии приложения и Android, случайный номер установки. Телефон, адреса, список приложений и Wi-Fi не передаются. Из общей базы приходят подсказки для всех установок и новых сборок.",
+            shareExp
+        ) {
+            shareExp = it
+            Telemetry.setEnabled(ctx, it)
+            if (it) Telemetry.sendNow(ctx) { msg -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
         }
-
-        ExpandableSection(stringResource(R.string.adv_sec_other), initiallyExpanded = false) {
         RowDivider()
         SettingRow("📢 Канал WARP CLAUDE", subtitle = "Новости и обновления", onClick = { ReportSender.openLink(ctx, ReportSender.CHANNEL) })
         RowDivider()
@@ -580,6 +573,15 @@ fun AdvancedScreen(
             NoteText(stringResource(R.string.about_text, appVer))
             NoteText(stringResource(R.string.licenses_text))
         }
+        },
+    )
+    SubPage(stringResource(R.string.menu_advanced), onBack) {
+        Look.order.filter { Look.shows("set_$it") }.forEach { id ->
+            androidx.compose.runtime.key(id) {
+                ExpandableSection(Look.settingsSections.first { it.first == id }.second, initiallyExpanded = false) {
+                    bodies[id]?.invoke()
+                }
+            }
         }
     }
 

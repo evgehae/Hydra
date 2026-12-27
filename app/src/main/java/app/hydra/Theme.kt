@@ -1,5 +1,8 @@
 package app.hydra
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +67,15 @@ fun HydraTheme(content: @Composable () -> Unit) {
     val family = Look.family
     val t = androidx.compose.material3.Typography()
     MaterialTheme(
-        colorScheme = HydraColors.copy(primary = accent),
+        colorScheme = HydraColors.copy(
+            primary = accent,
+            onBackground = Look.color("text", HydraColors.onBackground),
+            onSurface = Look.color("text", HydraColors.onSurface),
+            surfaceVariant = Look.color("card", HydraColors.surfaceVariant),
+        ),
+        shapes = androidx.compose.material3.Shapes(extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(
+            when (Look.shape) { "sharp" -> 4.dp; "round" -> 36.dp; "cut" -> 12.dp; else -> 22.dp }
+        )),
         typography = t.copy(
             headlineLarge = t.headlineLarge.copy(fontFamily = family), headlineMedium = t.headlineMedium.copy(fontFamily = family),
             headlineSmall = t.headlineSmall.copy(fontFamily = family), titleLarge = t.titleLarge.copy(fontFamily = family),
@@ -80,7 +91,24 @@ fun HydraTheme(content: @Composable () -> Unit) {
 /** Фон приложения: по выбору в «Оформлении», по умолчанию чёрный. */
 @Composable
 fun HydraBackground(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Look.brush)) { content() }
+    Box(
+        Modifier.fillMaxSize().background(Look.brush).pointerInput(Unit) {
+            // только подсматриваем, где палец (для глаз): касания идут дальше как обычно
+            awaitPointerEventScope {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull()
+                    if (c != null && c.pressed && Look.eye != "none") {
+                        Look.touch = c.position
+                        Look.touchAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+    ) {
+        FxBackground()
+        content()
+        FxCreature()
+    }
 }
 
 /** Заголовок экрана: обычный жирный белый текст (имя оставлено для совместимости). */

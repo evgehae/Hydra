@@ -1,5 +1,9 @@
 package app.hydra
 
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
@@ -7,7 +11,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +22,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
@@ -46,11 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
-private val TitleBlue = Color(0xFF3F5BFF)
+internal val TitleBlue = Color(0xFF3F5BFF)
 
 /** Главный экран: как у 1.1.1.1 — название, большой ползунок, статус. Меню (три полоски) — справа сверху. */
 @Composable
@@ -143,10 +142,15 @@ fun HomeScreen(
         else -> stringResource(R.string.home_not_private)
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // три полоски справа сверху: «Дополнительно» и «Диагностика»
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-            Box {
+    // патч 138: экран не прокручивается; если не влезает, всё чуть уменьшается целиком
+    Column(Modifier.fillMaxSize().navigationBarsPadding().shrinkToFit().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                FxEyes()
+                WarpTitle()
+            }
+            // три полоски справа сверху
+            Box(Modifier.align(Alignment.TopEnd)) {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu_title), modifier = Modifier.size(32.dp))
                 }
@@ -166,41 +170,18 @@ fun HomeScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(24.dp))
-        // «WARP» крупными огненно-красными буквами, под ним синим «CLAUDE» поменьше
-        Text(
-            "WARP",
-            style = TextStyle(
-                brush = Brush.linearGradient(
-                    listOf(Color(0xFFFF3B2F), Color(0xFFFF7A33), Color(0xFFE5301F), Color(0xFFFF5A3C))
-                ),
-                fontSize = 62.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-2).sp,
-                textAlign = TextAlign.Center
-            )
-        )
-        Text(
-            "CLAUDE",
-            color = TitleBlue,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 8.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(16.dp))
 
         BigToggle(on = up, busy = busy, onClick = onTap)
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(16.dp))
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             sub,
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
-            color = Color.White,
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
         // регистрация: идёт ли она сейчас или устройство ещё не зарегистрировано
@@ -463,10 +444,8 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
             MetersPanel(vpn.rttMs)
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
     }
-    wlText?.let { t ->
-
     updateInfo?.let { info ->
         AlertDialog(
             onDismissRequest = { if (!updateBusy) updateInfo = null },
@@ -519,6 +498,7 @@ fun HomeScreen(
         )
     }
 
+    wlText?.let { t ->
         AlertDialog(
             onDismissRequest = { wlText = null },
             title = { Text(stringResource(R.string.wl_title)) },
@@ -536,34 +516,15 @@ fun HomeScreen(
     }
 }
 
-/** Большой ползунок как у 1.1.1.1: белый кружок слева — выключено, справа — включено. */
-@Composable
-fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val right = on || busy
-    val offset by animateDpAsState(if (right) 74.dp else 0.dp, label = "thumb")
-    val track = when {
-        on -> Look.accentColor
-        busy -> Color(0xFFE8A317)
-        else -> Color(0xFF1E1E1E)
-    }
-    if (Look.toggle == "power") {
-        Box(
-            Modifier.size(128.dp).clip(CircleShape).background(track).clickable(onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(if (on) "ВКЛ" else if (busy) "…" else "ВЫКЛ", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+/** Если содержимое выше экрана, уменьшает его целиком вместо прокрутки: ничего не ездит и не обрезается. */
+private fun Modifier.shrinkToFit(): Modifier = this.layout { measurable, c ->
+    val p = measurable.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    val k = if (p.height > c.maxHeight && p.height > 0) c.maxHeight.toFloat() / p.height else 1f
+    layout(p.width, c.maxHeight) {
+        p.placeWithLayer(0, 0) {
+            scaleX = k
+            scaleY = k
+            transformOrigin = TransformOrigin(0.5f, 0f)
         }
-        return
-    }
-    val square = Look.toggle == "square"
-    Box(
-        Modifier
-            .size(width = 150.dp, height = 76.dp)
-            .clip(RoundedCornerShape(if (square) 16.dp else 38.dp))
-            .background(track)
-            .clickable(onClick = onClick)
-            .padding(7.dp)
-    ) {
-        Box(Modifier.offset(x = offset).size(62.dp).clip(RoundedCornerShape(if (square) 12.dp else 31.dp)).background(Color.White))
     }
 }

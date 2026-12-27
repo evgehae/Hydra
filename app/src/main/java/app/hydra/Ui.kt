@@ -1,5 +1,7 @@
 package app.hydra
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,7 +59,8 @@ fun HCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = lookShape(),
+        border = lookBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.padding(16.dp), content = content)
@@ -236,12 +239,16 @@ fun SettingSwitchRow(title: String, subtitle: String? = null, checked: Boolean, 
 /** Сворачиваемый блок настроек (спойлер). */
 @Composable
 fun ExpandableSection(title: String, initiallyExpanded: Boolean = false, content: @Composable () -> Unit) {
-    var open by remember { mutableStateOf(initiallyExpanded) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(lookShape())
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(lookBorder()?.let { Modifier.border(it, lookShape()) } ?: Modifier)
             .clickable { open = !open }
-            .padding(start = 16.dp, end = 12.dp, top = 18.dp, bottom = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
