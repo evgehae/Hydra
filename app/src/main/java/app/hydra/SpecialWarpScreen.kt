@@ -337,6 +337,39 @@ fun SpecialWarpScreen(
             enabled = enabled && !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Импорт конфига (файл / буфер / QR)") }
+        var fetching by remember { mutableStateOf(false) }
+        OutlinedButton(
+            onClick = {
+                fetching = true
+                status = "Беру конфиг с awgconfig.com…"
+                scope.launch {
+                    val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pool.fetchFallbackConf() }
+                    if (raw.startsWith("ERR:")) {
+                        status = "Запасной путь не сработал: ${raw.removePrefix("ERR:")}"
+                    } else {
+                        doImport(raw)
+                        if (importError.isNotEmpty()) status = "Конфиг не подошёл: $importError"
+                    }
+                    fetching = false
+                }
+            },
+            enabled = enabled && !busy && !fetching,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Запасной путь: конфиг с awgconfig.com") }
+        Text(
+            "Если свои конфиги не создаются. Ключ делает сторонний сайт, а не телефон.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        listOf(
+            "awgconfig.com", "warp-generation-config.github.io", "warp-ru.vercel.app", "lanrat.github.io/wireguard-warp-generator",
+        ).forEach { site ->
+            TextButton(onClick = {
+                try {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://$site")))
+                } catch (t: Throwable) { status = "Нет браузера" }
+            }) { Text("Открыть $site") }
+        }
         Text(
             "Свой .conf из AmneziaWG, WireGuard или QR-кода: слот под замком «Не удалять», можно проверить TG/YT и учиться на рабочих.",
             style = MaterialTheme.typography.bodySmall,

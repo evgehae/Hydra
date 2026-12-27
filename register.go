@@ -316,6 +316,8 @@ func (r *Registrar) routes() []route {
 		{"cf", apiBaseURL},
 		{"dev4471", "https://api.devices.cloudflare.com/v0a4471"},
 		{"dev5641", "https://api.devices.cloudflare.com/v0a5641"},
+		// патч 140: свой ретранслятор (tools/collector/worker.js) — ключи создаются на телефоне, он только передаёт запрос
+		{"relay", "https://hydra-collect.evgehae-cff.workers.dev/warp/v0a4471"},
 	}
 	if r.BaseURL != "" { // тесты
 		bases = []baseSpec{{"", r.BaseURL}}
@@ -323,6 +325,9 @@ func (r *Registrar) routes() []route {
 	var out []route
 	for _, m := range ms { // сначала дешёвые способы на всех сетях
 		for _, b := range bases {
+			if b.tag == "relay" && m.sni != "" {
+				continue // подмена имени с чужим хостом не работает
+			}
 			for _, d := range ds {
 				name := m.name + "@" + d.Name
 				if b.tag != "" {

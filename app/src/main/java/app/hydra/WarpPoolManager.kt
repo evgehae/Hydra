@@ -870,6 +870,30 @@ class WarpPoolManager(
      * @return "OK:WARP-N" или "ERR:…"
      */
     @Synchronized
+    /**
+     * Патч 140: запасной путь — конфиг с открытого генератора awgconfig.com (github.com/HereIamGosu/amnezia-config-gen).
+     * Ключ создаётся на их сервере, поэтому только по нажатию. Блокирующий вызов: не из главного потока.
+     */
+    fun fetchFallbackConf(): String = try {
+        val c = java.net.URL("https://awgconfig.com/api/warp?mode=legacy&endpointMode=lab").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 40000
+        c.setRequestProperty("User-Agent", "Hydra")
+        try {
+            if (c.responseCode != 200) "ERR:сайт ответил ${c.responseCode}"
+            else {
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                val b64 = org.json.JSONObject(body).optString("content")
+                if (b64.isEmpty()) "ERR:сайт не прислал конфиг"
+                else String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            }
+        } finally {
+            c.disconnect()
+        }
+    } catch (t: Throwable) {
+        "ERR:" + (t.message ?: "нет связи")
+    }
+
     fun importFromConfig(text: String): String {
         val raw = text.trim()
         if (raw.isEmpty()) return "ERR:пустой текст"

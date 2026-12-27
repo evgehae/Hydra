@@ -6,6 +6,21 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
 
+    // Патч 140: запасной путь регистрации WARP. Только два запроса регистрации, ничего не сохраняем.
+    if (url.pathname.startsWith('/warp/')) {
+      const path = url.pathname.slice(5);
+      if (!/^\/v0a4471\/reg(\/[\w-]{1,64})?$/.test(path) || (req.method !== 'POST' && req.method !== 'PATCH'))
+        return new Response('not found', { status: 404 });
+      const body = await req.text();
+      if (body.length > 4000) return new Response('too large', { status: 413 });
+      const headers = {};
+      for (const h of ['user-agent', 'cf-client-version', 'content-type', 'authorization']) {
+        const v = req.headers.get(h);
+        if (v) headers[h] = v;
+      }
+      const r = await fetch('https://api.cloudflareclient.com' + path, { method: req.method, headers, body });
+      return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/json' } });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/submit') {
       if ((+req.headers.get('content-length') || 0) > 262144) return new Response('too large', { status: 413 });
       let body;

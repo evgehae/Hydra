@@ -49,6 +49,7 @@ fun MetersPanel(rttMs: Int) {
         var at = android.os.SystemClock.elapsedRealtime()
         while (true) {
             delay(1000)
+            androidx.compose.runtime.withFrameNanos { } // пока экран не виден, не считаем
             val r = TrafficStats.getUidRxBytes(uid)
             val t = TrafficStats.getUidTxBytes(uid)
             val now = android.os.SystemClock.elapsedRealtime()

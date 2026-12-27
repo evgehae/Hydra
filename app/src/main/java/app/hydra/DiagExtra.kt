@@ -137,6 +137,11 @@ fun exitCounts(ctx: Context): Pair<Int, Int> {
     return Pair(kills, crashes)
 }
 
+/** Патч 140: сколько раз Гидру остановили принудительно (не обновлением и не смахиванием). */
+fun forceStopCount(ctx: Context): Int =
+    if (Build.VERSION.SDK_INT < 30) 0
+    else exitList(ctx).count { it.reason == 10 && (it.description?.contains("from pid") == true) }
+
 fun exitReasonsReport(ctx: Context): String {
     if (Build.VERSION.SDK_INT < 30) return "причины завершения процесса: Android <11, система их не хранит\n"
     val l = exitList(ctx)
