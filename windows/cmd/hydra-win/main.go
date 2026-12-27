@@ -25,7 +25,7 @@ import (
 	hydra "hydra/core"
 )
 
-const version = "0.7.2"
+const version = "0.7.4"
 
 func main() {
 	setUTF8Console()

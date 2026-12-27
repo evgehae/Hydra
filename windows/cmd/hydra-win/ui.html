@@ -69,9 +69,9 @@ let last=null,more=null;
 function meters(i){let d=0,u=0;const t=Date.now();if(i.up&&i.rx!=null){if(last&&i.rx>=last.rx){const sec=(t-last.t)/1000;d=(i.rx-last.rx)*8/1e6/sec;u=(i.tx-last.tx)*8/1e6/sec}last={rx:i.rx,tx:i.tx,t}}else last=null;
 const m=i.up&&i.speed&&d<1,v=m?i.speed:d;set('g1',sf(v),v.toFixed(v<10?1:0),m?'Мбит/с · замер':'Мбит/с приём');$('s1').textContent=i.up?'↑ отдача '+u.toFixed(1)+' Мбит/с · через Гидру':'';
 if(i.up&&i.ping!=null){const q=Math.round(Math.max(0,100-i.loss*2-Math.max(0,i.ping-40)/3-(i.ping<0?60:0)));set('g2',q/100,q,q>80?'отлично':q>55?'хорошо':q>30?'слабо':'плохо');$('s2').textContent=(i.ping<0?'нет ответа':'пинг '+i.ping+' мс')+' · потери '+i.loss+'%'}else{set('g2',0,'—','');$('s2').textContent=''}}
-function apply(){const on={};boxes().forEach(x=>on[x.dataset.id]=x.checked);hold=Date.now()+1500;return post('start',JSON.stringify({on,custom:$('cu').value,sni:$('sni').value,endpoint:$('ep').value,conf:$('conf').value}))}
+function apply(){if(!loaded)return;const on={};boxes().forEach(x=>on[x.dataset.id]=x.checked);hold=Date.now()+1500;return post('start',JSON.stringify({on,custom:$('cu').value,sni:$('sni').value,endpoint:$('ep').value,conf:$('conf').value})).then(()=>{loaded=false})}
 let running=false,dirty=false;
-$('main').onchange=e=>{hold=Date.now()+1500;e.target.checked?apply():post('stop')};
+$('main').onchange=e=>{if(!loaded){e.target.checked=false;return}hold=Date.now()+1500;e.target.checked?apply():post('stop')};
 $('more').onchange=()=>dirty=true;
 function view(n){$('home').hidden=!!n;$('more').hidden=!n;if(!n&&dirty&&running)apply();dirty=false;scrollTo(0,0)}
 async function poll(){try{const s=await(await fetch('/state'+k)).json(),i=s.info;running=s.running||i.busy;
@@ -79,7 +79,7 @@ if(!loaded){boxes().forEach(x=>x.checked=!!s.settings.on[x.dataset.id]);$('cu').
 if(Date.now()>hold){$('main').checked=running;
 $('title').textContent=i.up?'Подключено':running?'Подключение…':'Отключено';
 $('text').innerHTML='Ваше интернет-подключение '+(i.up?'конфиденциально.':'<b>не конфиденциально</b>.');
-$('where').textContent=i.up?[i.colo,i.ms+' мс'].join(' · '):'';$('next').hidden=!i.up;
+$('where').textContent=i.up?[i.colo,i.ms+' мс'].join(' · '):(!running&&i.error?'Не получилось: '+i.error:'');$('next').hidden=!i.up;
 $('line').textContent=i.up?'● '+[i.via.startsWith('wg/')?'WireGuard':'MASQUE',i.checks||'проверяю сервисы…'].join(' · '):'';
 $('aicard').hidden=!(i.ai&&i.ai.length);$('ai').textContent=(i.ai||[]).map(a=>a+' ✔').join(' · ');$('auto').checked=i.auto}
 meters(i);if(more===null){more=i.more;if(location.hash==='#more')view(1)}else if(i.more!==more){more=i.more;view(1)}

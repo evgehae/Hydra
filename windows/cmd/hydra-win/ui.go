@@ -101,6 +101,7 @@ func runUI(hidden bool) (code int) {
 	var mu sync.Mutex // сеанс и состояние
 	var cur *session
 	busy := false
+	lastErr := "" // почему не включилось — показываем в окне
 	report := filepath.Join(reports, "hydra-win-up-"+time.Now().Format("20060102-150405")+".txt")
 	logText := func() string {
 		rep.mu.Lock()
@@ -112,12 +113,30 @@ func runUI(hidden bool) (code int) {
 	}
 
 	start := func(n settings) {
+		fix := map[string]bool{}
+		for k, v := range n.On {
+			fix[k] = v
+		}
+		if !fix["masque"] && !fix["wireguard"] { // без протокола подключаться нечем
+			fix["masque"], fix["wireguard"] = true, true
+		}
+		picked := strings.TrimSpace(n.Custom) != ""
+		for k, v := range fix {
+			if v && k != "masque" && k != "wireguard" && k != "check" && k != "speed" && k != "special" {
+				picked = true
+			}
+		}
+		if !picked {
+			fix["telegram"], fix["youtube"] = true, true
+		}
+		n.On = fix
 		mu.Lock()
 		if busy {
 			mu.Unlock()
 			return
 		}
 		busy = true
+		lastErr = ""
 		if n.Slot == 0 {
 			n.Slot = set.Slot
 		}
@@ -149,6 +168,9 @@ func runUI(hidden bool) (code int) {
 			}
 			mu.Lock()
 			cur, busy = s, false
+			if err != nil {
+				lastErr = err.Error()
+			}
 			mu.Unlock()
 			save()
 		}()
@@ -279,6 +301,7 @@ func runUI(hidden bool) (code int) {
 			}
 		}
 		info["ai"] = ai
+		info["error"] = lastErr
 		info["more"] = moreSeq
 		info["auto"], info["console"] = auto, consoleShown
 		mu.Unlock()

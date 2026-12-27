@@ -4,15 +4,39 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
 
 func command(name string, args ...string) *exec.Cmd {
-	c := exec.Command(name, args...)
+	c := exec.Command(systemTool(name), args...)
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	return c
+}
+
+// systemTool — полный путь к системной программе: на некоторых сборках (IoT LTSC) PATH неполный.
+func systemTool(name string) string {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	sys := filepath.Join(root, "System32")
+	paths := []string{filepath.Join(sys, name+".exe")}
+	if name == "powershell" {
+		paths = []string{
+			filepath.Join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "PowerShell", "7", "pwsh.exe"),
+		}
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return name
 }
 
 // tell — сообщение об ошибке окном Windows (консоли нет).

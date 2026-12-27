@@ -174,6 +174,6 @@ func uninstall() int {
 	dir := filepath.Join(os.Getenv("ProgramFiles"), appName)
 	// свой exe удалить можно только после выхода
 	later := "Start-Sleep 3; Remove-Item -Recurse -Force " + psq(dir)
-	_ = powershell("Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command'," + psq(later))
+	_ = powershell("Start-Process -FilePath " + psq(systemTool("powershell")) + " -WindowStyle Hidden -ArgumentList '-NoProfile','-Command'," + psq(later))
 	return 0
 }

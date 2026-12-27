@@ -47,6 +47,8 @@ func directRoutes(gw gateway, prefixes []string) []string {
 		if gw.hop != "0.0.0.0" {
 			args = append(args, "nexthop="+gw.hop)
 		}
+		// после аварийного закрытия маршрут остаётся в системе и повторно не добавляется
+		_ = netsh("delete", "route", "prefix="+p, "interface="+gw.index)
 		if netsh(args...) == nil {
 			added = append(added, p)
 		}
