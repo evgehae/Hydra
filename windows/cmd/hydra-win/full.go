@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -29,7 +28,7 @@ type gateway struct{ index, hop string }
 // defaultGateway — интерфейс и шлюз, через которые компьютер выходит в интернет БЕЗ Гидры.
 func defaultGateway() (gateway, error) {
 	const ps = `Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1 | ForEach-Object { "$($_.InterfaceIndex) $($_.NextHop)" }`
-	out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
+	out, err := command("powershell", "-NoProfile", "-Command", ps).Output()
 	if err != nil {
 		return gateway{}, err
 	}
@@ -121,7 +120,7 @@ func useDNS(rep *reporter) {
 	if err := netsh("set", "dnsservers", "name="+ifName, "source=static", "address=1.1.1.1", "register=none", "validate=no"); err != nil {
 		rep.say("   не удалось задать DNS карте: %v", err)
 	}
-	_ = exec.Command("ipconfig", "/flushdns").Run()
+	_ = command("ipconfig", "/flushdns").Run()
 }
 
 var aiServices = []struct {

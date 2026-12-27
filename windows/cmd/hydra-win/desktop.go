@@ -44,7 +44,7 @@ func showConsole(show bool) {
 func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 func powershell(script string) error {
-	return exec.Command("powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; "+script).Run()
+	return command("powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; "+script).Run()
 }
 
 func urlFile() string { return filepath.Join(dataDir(), "ui.url") }
@@ -109,12 +109,12 @@ func install(exe string) (bool, error) {
 	return true, exec.Command(target, "up").Start()
 }
 
-func autostartOn() bool { return exec.Command("schtasks", "/query", "/tn", appName).Run() == nil }
+func autostartOn() bool { return command("schtasks", "/query", "/tn", appName).Run() == nil }
 
 // setAutostart: задача планировщика с правами администратора (обычный автозапуск их не даёт).
 func setAutostart(on bool) error {
 	if !on {
-		return exec.Command("schtasks", "/delete", "/tn", appName, "/f").Run()
+		return command("schtasks", "/delete", "/tn", appName, "/f").Run()
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -137,12 +137,12 @@ const uninstallKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\W
 // register — запись в «Приложения и возможности», чтобы программу можно было удалить как обычную.
 // При первой установке включает и автозапуск.
 func register(target string) {
-	first := exec.Command("reg", "query", uninstallKey).Run() != nil
+	first := command("reg", "query", uninstallKey).Run() != nil
 	for name, value := range map[string]string{
 		"DisplayName": appName, "DisplayVersion": strings.Fields(version)[0], "Publisher": appName,
 		"DisplayIcon": target, "InstallLocation": filepath.Dir(target), "UninstallString": `"` + target + `" uninstall`,
 	} {
-		_ = exec.Command("reg", "add", uninstallKey, "/v", name, "/d", value, "/f").Run()
+		_ = command("reg", "add", uninstallKey, "/v", name, "/d", value, "/f").Run()
 	}
 	if first {
 		_ = autostartTask(target)
@@ -156,7 +156,7 @@ func uninstall() int {
 		return 2
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		_ = exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+psq(exe)+" -ArgumentList 'uninstall' -Verb RunAs -WindowStyle Hidden").Run()
+		_ = command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+psq(exe)+" -ArgumentList 'uninstall' -Verb RunAs").Run()
 		return 0
 	}
 	if !ask("Удалить WARP Claude?") {
@@ -170,7 +170,7 @@ func uninstall() int {
 	}
 	_ = setAutostart(false)
 	_ = powershell("foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $d '" + appName + ".lnk')}")
-	_ = exec.Command("reg", "delete", uninstallKey, "/f").Run()
+	_ = command("reg", "delete", uninstallKey, "/f").Run()
 	dir := filepath.Join(os.Getenv("ProgramFiles"), appName)
 	// свой exe удалить можно только после выхода
 	later := "Start-Sleep 3; Remove-Item -Recurse -Force " + psq(dir)

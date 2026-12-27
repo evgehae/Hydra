@@ -9,14 +9,13 @@ import (
 	"context"
 	"encoding/csv"
 	"net"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 )
 
 func pidsOf(apps []string) map[string]string {
-	out, err := exec.Command("tasklist", "/fo", "csv", "/nh").Output()
+	out, err := command("tasklist", "/fo", "csv", "/nh").Output()
 	if err != nil {
 		return nil
 	}
@@ -45,7 +44,7 @@ func watchApps(ctx context.Context, rep *reporter, apps []string, skip map[strin
 		if i%5 == 0 {
 			pids = pidsOf(apps)
 		}
-		out, _ := exec.Command("netstat", "-ano", "-p", "tcp").Output()
+		out, _ := command("netstat", "-ano", "-p", "tcp").Output()
 		for _, line := range strings.Split(string(out), "\n") {
 			f := strings.Fields(line)
 			if len(f) != 5 || (f[3] != "SYN_SENT" && f[3] != "ESTABLISHED") || f[4] == strconv.Itoa(self) {

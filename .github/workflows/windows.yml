@@ -58,7 +58,7 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           mkdir -p dist
-          go build -tags usque -trimpath -ldflags "-s -w" -o dist/hydra-win.exe ./windows/cmd/hydra-win
+          go build -tags usque -trimpath -ldflags "-s -w -H windowsgui" -o dist/hydra-win.exe ./windows/cmd/hydra-win
           cp windows/README.txt dist/ПРОЧТИ-МЕНЯ.txt
           cp /tmp/wintun-LICENSE.txt dist/
           ls -la dist

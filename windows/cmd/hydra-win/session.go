@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -259,7 +258,11 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	cfg.LocalIP = ip
 	cfg.Strategies = strategies
 	cfg.Runner = func(ctx context.Context, d hydra.PacketDevice, st hydra.Strategy) error {
-		return runners[st.Transport](ctx, d, st)
+		run := runners[st.Transport]
+		if run == nil { // вход из памяти с выключенным протоколом
+			return errors.New("протокол выключен: " + st.Transport)
+		}
+		return run(ctx, d, st)
 	}
 	cfg.Mem = mem
 	cfg.NetKey = func() string { return "win" }
@@ -268,7 +271,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	cfg.ServiceGate = set.On["check"]
 	cfg.UpTimeout = 6 * time.Second
 	cfg.NetAlive = func() bool { return true }
-	cfg.CanRun = func(st hydra.Strategy) bool { return wgp.CanRun(st) }
+	cfg.CanRun = func(st hydra.Strategy) bool { return runners[st.Transport] != nil && wgp.CanRun(st) }
 	cfg.Parallel = 1
 
 	s.engine = hydra.NewEngine(wt, cfg)
@@ -320,7 +323,7 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 			text := aiBypass(rep, ai, allow)
 			if ctx.Err() == nil {
 				hydra.SetDNSOverrides(text)
-				_ = exec.Command("ipconfig", "/flushdns").Run()
+				_ = command("ipconfig", "/flushdns").Run()
 			}
 		}()
 	}

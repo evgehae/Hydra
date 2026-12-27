@@ -6,7 +6,6 @@ package main
 import (
 	"net"
 	"os"
-	"os/exec"
 	"sync"
 
 	hydra "hydra/core"
@@ -62,7 +61,7 @@ func (t *winTun) Close() error {
 }
 
 func netsh(args ...string) error {
-	return exec.Command("netsh", append([]string{"interface", "ipv4"}, args...)...).Run()
+	return command("netsh", append([]string{"interface", "ipv4"}, args...)...).Run()
 }
 
 func cleanup() int {

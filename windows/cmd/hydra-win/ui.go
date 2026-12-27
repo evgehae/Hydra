@@ -58,11 +58,11 @@ func runUI(hidden bool) (code int) {
 		exe, err := os.Executable()
 		if err == nil && !(len(os.Args) > 2 && os.Args[2] == "--elevated") { // второй раз не перезапускаемся
 			q := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
-			if exec.Command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList 'up','--elevated' -Verb RunAs -WindowStyle Hidden").Run() == nil {
+			if command("powershell", "-NoProfile", "-Command", "Start-Process -FilePath "+q+" -ArgumentList 'up','--elevated' -Verb RunAs").Run() == nil {
 				return 0
 			}
 		}
-		os.Stdout.WriteString("Нужны права администратора: правой кнопкой → «Запуск от имени администратора».\n")
+		tell("Нужны права администратора: правой кнопкой по программе → «Запуск от имени администратора».")
 		return 2
 	}
 	exe, err := os.Executable()
@@ -72,7 +72,7 @@ func runUI(hidden bool) (code int) {
 	moved, ierr := install(exe)
 	if ierr != nil {
 		showConsole(true)
-		os.Stdout.WriteString("Не удалось установить: " + ierr.Error() + "\n")
+		tell("Не удалось установить: " + ierr.Error())
 		return 2
 	}
 	if moved {
