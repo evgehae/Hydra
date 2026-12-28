@@ -993,7 +993,8 @@ private fun effectiveProtocol(): String {
             val from = healedNetType
             healedNetType = nowType
             try {
-                performHeal("full", manual = false, reason = "network type switch $from → $nowKey")
+                // патч 145: VPN-интерфейс не пересоздаём — приложения не теряют соединения; не поможет, лестница пойдёт выше
+                performHeal("soft", manual = false, reason = "network type switch $from → $nowKey")
             } catch (t: Throwable) {
                 jlog("сеть: heal после смены не удался: ${t.message}")
             }
@@ -1575,6 +1576,7 @@ private fun effectiveProtocol(): String {
                 serviceFailStreak = 0
                 handler.post {
                     performHeal(nextLevel, manual = false, reason = "zombie streak degraded")
+                    selfRepair(applicationContext) { m -> jlog("🛟 $m") }
                 }
             } catch (t: Throwable) {
                 jlog("HEALTH_CHECK_ERROR: " + (t.message ?: "?"))

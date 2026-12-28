@@ -149,6 +149,7 @@ fun HomeScreen(
                 FxEyes()
                 WarpTitle()
             }
+            FixButton(vpn, up, Modifier.align(Alignment.TopStart))
             // три полоски справа сверху
             Box(Modifier.align(Alignment.TopEnd)) {
                 IconButton(onClick = { menu = true }) {

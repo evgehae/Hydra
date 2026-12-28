@@ -530,6 +530,9 @@ fun AdvancedScreen(
         }
         },
         "backup" to {
+        var share by remember { mutableStateOf(false) }
+        SettingRow("Поделиться настройкой (QR)", onClick = { share = true })
+        if (share) ShareDialog { share = false }
             RowDivider()
             SettingRow(stringResource(R.string.export_full), onClick = { dlg = "export_full" })
             SettingRow(stringResource(R.string.import_full), onClick = { dlg = "import_full" })

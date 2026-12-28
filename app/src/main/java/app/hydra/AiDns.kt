@@ -1503,9 +1503,9 @@ object AiDns {
      * 2) всё равно никто не открывает ИИ — убираем подмену адресов для ИИ: пусть идут обычным путём через туннель,
      * это лучше, чем стучаться в мёртвый адрес. Не чаще раза в 10 минут.
      */
-    fun rescue(ctx: Context, log: (String) -> Unit) {
+    fun rescue(ctx: Context, force: Boolean = false, log: (String) -> Unit) {
         val wanted = enabledServices(ctx)
-        if (aiIds.none { it in wanted } || System.currentTimeMillis() - rescueAt < 600_000L) return
+        if (aiIds.none { it in wanted } || System.currentTimeMillis() - rescueAt < (if (force) 60_000L else 600_000L)) return
         rescueAt = System.currentTimeMillis()
         log("план Б: обновляю список серверов и проверяю все заново")
         syncRemote(ctx) { _, _ ->

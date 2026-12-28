@@ -16,7 +16,7 @@ object Priors {
             val f = File(ctx.filesDir, "priors.json")
             val text = if (f.exists() && f.length() > 10) f.readText()
             else ctx.assets.open("priors.json").bufferedReader().readText()
-            if (text.isNotBlank()) mobile.Mobile.setPriors(text)
+            if (text.isNotBlank()) mobile.Mobile.setPriors(ShareSetup.merge(ctx, text))
         } catch (_: Throwable) {}
     }
 
