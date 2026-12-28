@@ -99,16 +99,11 @@ object UpdateChecker {
 
     private fun fetchLatest(repo: String): Info? {
         // патч 120: репозиторий приватный, без ключа GitHub отвечает 404 — спрашиваем через свой сборщик
-        val url = URL("https://api.github.com/repos/$repo/releases/latest")
-        val c = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 15000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Hydra-UpdateChecker")
-        }
+        val urls = mutableListOf("https://api.github.com/repos/$repo/releases/latest")
+        // патч 144: запасной путь через свой сборщик — только для своего репозитория
+        if (repo == DEFAULT_REPO) urls.add(Mirror.WORKER + "/v1/latest")
+        val body = Mirror.text("application/vnd.github+json", *urls.toTypedArray()) ?: return null
         try {
-            if (c.responseCode !in 200..299) return null
-            val body = c.inputStream.bufferedReader().readText()
             val j = JSONObject(body)
             val tag = j.optString("tag_name", "")
             val name = j.optString("name", tag)
@@ -133,7 +128,6 @@ object UpdateChecker {
             if (apkUrl.isEmpty()) return null
             return Info(tag, code, name, apkUrl, notes)
         } finally {
-            c.disconnect()
         }
     }
 

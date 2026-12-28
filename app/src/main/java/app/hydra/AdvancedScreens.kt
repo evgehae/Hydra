@@ -1,5 +1,6 @@
 package app.hydra
 
+import kotlinx.coroutines.launch
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -182,7 +183,9 @@ fun AdvancedScreen(
             TvHelp.give(ctx, TvHelp.alwaysOnCmd(ctx.packageName), "На этом устройстве нет экрана VPN. Команда для ADB скопирована:")
         }
     }
-    val openBattery: () -> Unit = {
+    var batteryHelp by remember { mutableStateOf(false) }
+    val batteryScope = androidx.compose.runtime.rememberCoroutineScope()
+    val systemBattery: () -> Unit = {
         try {
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
         } catch (t: Throwable) {
@@ -190,6 +193,36 @@ fun AdvancedScreen(
                 TvHelp.give(ctx, TvHelp.batteryCmd(ctx.packageName), "На этом устройстве нет экрана батареи. Команда для ADB скопирована:")
             }
         }
+    }
+    // патч 144: есть root — выдаём сами; нет — системное окно и подсказка под прошивку
+    val openBattery: () -> Unit = {
+        if (BatteryHelper.exempt(ctx)) batteryHelp = true
+        else batteryScope.launch {
+            val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { BatteryHelper.byRoot(ctx) }
+            batteryHelp = true
+            if (!done) systemBattery()
+        }
+        Unit
+    }
+    if (batteryHelp) {
+        val exempt = BatteryHelper.exempt(ctx)
+        AlertDialog(
+            onDismissRequest = { batteryHelp = false },
+            title = { Text("Работа в фоне") },
+            text = {
+                Text(
+                    if (exempt) "Готово: Android не будет усыплять Гидру."
+                    else BatteryHelper.steps() + "\n\nЕсли уже выставлено, нажми «Уже настроено», и предупреждение в отчёте пропадёт."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (!exempt) Ext.setBool(ctx, "bat_manual", true)
+                    batteryHelp = false
+                }) { Text(if (exempt) "Хорошо" else "Уже настроено") }
+            },
+            dismissButton = { if (!exempt) TextButton(onClick = { systemBattery() }) { Text("Открыть настройки") } },
+        )
     }
     val isMiui = try { ctx.packageManager.getPackageInfo("com.miui.securitycenter", 0); true } catch (t: Throwable) { false }
     val openAutostart: () -> Unit = {

@@ -104,9 +104,14 @@ export default {
 
     // Обновления и база опыта из приватного репозитория. Нужен секрет GH_TOKEN (только чтение Contents).
     const gh = (path, accept, extra = {}) => fetch('https://api.github.com/repos/evgehae/Hydra/' + path,
-      { headers: { authorization: 'Bearer ' + env.GH_TOKEN, accept, 'user-agent': 'hydra-collect' }, ...extra });
+      { headers: { ...(env.GH_TOKEN ? { authorization: 'Bearer ' + env.GH_TOKEN } : {}), accept, 'user-agent': 'hydra-collect' }, ...extra });
 
-    if (req.method === 'GET' && env.GH_TOKEN) {
+    if (req.method === 'GET') {
+      // патч 144: запасной путь к списку DNS-серверов
+      if (url.pathname === '/v1/providers') {
+        const r = await gh('contents/dns-providers.json', 'application/vnd.github.raw+json');
+        return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });
+      }
       if (url.pathname === '/v1/priors') {
         const r = await gh('contents/priors.json', 'application/vnd.github.raw+json');
         return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json' } });

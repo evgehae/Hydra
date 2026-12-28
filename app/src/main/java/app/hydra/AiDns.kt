@@ -239,21 +239,13 @@ object AiDns {
     fun syncRemote(ctx: Context, onDone: (Boolean, String) -> Unit) {
         io.execute {
             try {
-                val c = (URL(REMOTE_URL).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000; readTimeout = 8000
-                    setRequestProperty("Accept", "application/vnd.github.raw+json")
-                    setRequestProperty("User-Agent", "Hydra-AiDns/2")
-                }
-                try {
-                    if (c.responseCode !in 200..299) { onDone(false, "GitHub: код ${c.responseCode}"); return@execute }
-                    val body = c.inputStream.bufferedReader().readText()
-                    val before = providers.size
-                    val o = JSONObject(body)
-                    if (o.optJSONArray("providers") == null) { onDone(false, "В файле нет списка providers"); return@execute }
-                    sp(ctx).edit().putString("remote", body).putLong("remote_ts", System.currentTimeMillis()).apply()
-                    reload(ctx)
-                    onDone(true, "Список обновлён: серверов ${providers.size} (было $before)")
-                } finally { c.disconnect() }
+                val body = Mirror.repoFile("dns-providers.json", "/v1/providers")
+                if (body == null) { onDone(false, "Список не скачался ни с GitHub, ни с зеркал"); return@execute }
+                val before = providers.size
+                if (JSONObject(body).optJSONArray("providers") == null) { onDone(false, "В файле нет списка providers"); return@execute }
+                sp(ctx).edit().putString("remote", body).putLong("remote_ts", System.currentTimeMillis()).apply()
+                reload(ctx)
+                onDone(true, "Список обновлён: серверов ${providers.size} (было $before)")
             } catch (e: Exception) {
                 onDone(false, "Не удалось обновить: ${e.message}")
             }
@@ -749,7 +741,7 @@ object AiDns {
             "alkali", "aisandbox", "aitestkitchen", "flow.google", "labs.google", "deepmind", "jules", "stitch", "opal", "lookerstudio", "datastudio")
         val mergeLines = ArrayList<String>()
         for (u in urls.filter { it.isNotBlank() }.distinct().take(10)) {
-            val body = get(u) ?: continue
+            val body = get(u) ?: Mirror.jsdelivr(u)?.let { get(it) } ?: continue
             val (region, map, _) = parseHosts(body)
             if (region in listOf("eu", "us", "ru") && map.size >= 50) {
                 try { java.io.File(ctx.filesDir, "gh_$region.hosts").writeText(body); saved++ } catch (_: Exception) {}
@@ -1502,6 +1494,47 @@ object AiDns {
                 if (out.needRestart && Prefs(ctx).wantConnected) restartTunnel(ctx, "авто: пересборка карты обхода")
             } catch (t: Throwable) { onDone("Ошибка: ${t.message}") }
         }
+    }
+
+    @Volatile private var rescueAt = 0L
+
+    /**
+     * Патч 144: план Б, когда замена сервера не помогла. 1) свежий список (с зеркалами) и настоящая перепроверка всех;
+     * 2) всё равно никто не открывает ИИ — убираем подмену адресов для ИИ: пусть идут обычным путём через туннель,
+     * это лучше, чем стучаться в мёртвый адрес. Не чаще раза в 10 минут.
+     */
+    fun rescue(ctx: Context, log: (String) -> Unit) {
+        val wanted = enabledServices(ctx)
+        if (aiIds.none { it in wanted } || System.currentTimeMillis() - rescueAt < 600_000L) return
+        rescueAt = System.currentTimeMillis()
+        log("план Б: обновляю список серверов и проверяю все заново")
+        syncRemote(ctx) { _, _ ->
+            probeAllAndSave(ctx, wanted) { list ->
+                io.execute {
+                    try {
+                        val out = applyProbes(ctx, list, wanted, Prefs(ctx).aiDnsProvider)
+                        val ov = out.ov
+                        if (ov != null && aiIds.any { ov.info.containsKey(it) }) log("план Б: нашёл рабочий сервер. " + out.message)
+                        else {
+                            dropAiOverrides(ctx)
+                            log("план Б: серверы ИИ не отвечают — пускаю ИИ обычным путём через туннель")
+                        }
+                    } catch (t: Throwable) {
+                        log("план Б не сработал: ${t.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dropAiOverrides(ctx: Context) {
+        val roots = services.filter { it.id in aiIds }.flatMap { it.roots }
+        val kept = (sp(ctx).getString("ov_text", "") ?: "").split('\n').filter { line ->
+            val d = line.substringBefore('=').trim().removePrefix("*.")
+            roots.none { d == it || d.endsWith(".$it") }
+        }.joinToString("\n")
+        sp(ctx).edit().putString("ov_text", kept).apply()
+        pushToCore(kept)
     }
 
     /** Сервис не открылся: убрать текущий сервер для него на 3 часа и сразу перейти на следующий из сохранённой проверки. */

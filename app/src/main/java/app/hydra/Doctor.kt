@@ -237,7 +237,7 @@ fun diagnose(
         // Патч 80: на HyperOS «Без ограничений» в настройках батареи и исключение Android из Doze — разные переключатели,
         // поэтому одно «не исключено» не повод пугать. Смотрим, убивали ли процесс на самом деле.
         val (kills, crashes) = exitCounts(ctx)
-        if (kills > 0 && !pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+        if (kills > 0 && !BatteryHelper.ok(ctx)) {
             add("D26", 2, "Система убивала процесс Гидры",
                 "убито системой раз среди последних завершений: $kills; исключение Android из Doze не выдано",
                 "Менеджер питания (Xiaomi/HyperOS и ТВ-прошивки) закрывает фоновые приложения, и VPN отваливается.",

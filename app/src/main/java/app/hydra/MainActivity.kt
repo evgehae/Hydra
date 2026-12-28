@@ -140,7 +140,7 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
             // Спрашиваем до 3 раз, не чаще раза в 2 дня, пока исключение не выдано (Xiaomi часто закрывает окно с первого раза).
             val asks = Ext.long(ctx, "bat_asks")
             if (asks < 3 && System.currentTimeMillis() - Ext.long(ctx, "bat_last") > 2 * 24 * 3600_000L &&
-                !pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+                !pm.isIgnoringBatteryOptimizations(ctx.packageName) && !BatteryHelper.manual(ctx)) {
                 Ext.setLong(ctx, "bat_asks", asks + 1)
                 Ext.setLong(ctx, "bat_last", System.currentTimeMillis())
                 prefs.batteryAsked = true

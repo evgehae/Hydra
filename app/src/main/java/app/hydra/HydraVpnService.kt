@@ -1160,7 +1160,12 @@ private fun effectiveProtocol(): String {
                     // умер прямой прокси — сразу подбираем другой (пауза минута, чтобы не крутиться впустую); туннель не рвём
                     if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 60_000L) {
                         proxyHealAt = System.currentTimeMillis()
-                        AiDns.rebuildNow(applicationContext, force = false) { jlog("🩺 прокси ИИ заменяю: $it") }
+                        AiDns.rebuildNow(applicationContext, force = false) {
+                            jlog("🩺 прокси ИИ заменяю: $it")
+                            if (it.contains("не отвечают") || it.contains("Ни один") || it.startsWith("Ошибка")) {
+                                AiDns.rescue(applicationContext) { m -> jlog("🛟 $m") }
+                            }
+                        }
                     }
                 }
             } catch (_: Throwable) {

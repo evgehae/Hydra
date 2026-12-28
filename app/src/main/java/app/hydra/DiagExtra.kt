@@ -163,7 +163,8 @@ fun permissionsReport(ctx: Context, prefs: Prefs): String {
     try {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         sb.append("уведомления: ").append(if (Build.VERSION.SDK_INT >= 33) (if (hasPerm(ctx, android.Manifest.permission.POST_NOTIFICATIONS)) "разрешены" else "ЗАПРЕЩЕНЫ") else "не требуется (Android <13)").append('\n')
-        sb.append("исключение из экономии батареи: ").append(pm.isIgnoringBatteryOptimizations(ctx.packageName)).append('\n')
+        sb.append("исключение из экономии батареи: ").append(pm.isIgnoringBatteryOptimizations(ctx.packageName))
+            .append(if (BatteryHelper.manual(ctx)) " (настроено вручную в окне прошивки)" else "").append('\n')
         sb.append(exitReasonsReport(ctx))
         sb.append("согласие на VPN выдано: ").append(VpnService.prepare(ctx) == null).append('\n')
         if (Build.VERSION.SDK_INT >= 26) sb.append("установка обновлений из приложения разрешена: ").append(ctx.packageManager.canRequestPackageInstalls()).append('\n')
@@ -195,7 +196,7 @@ fun quickFindings(ctx: Context, prefs: Prefs): String {
         }
         if (Build.VERSION.SDK_INT >= 33 && !hasPerm(ctx, android.Manifest.permission.POST_NOTIFICATIONS)) f += "⚠ уведомления запрещены: на новых Android это может мешать службе работать в фоне."
         // Патч 80: предупреждаем только если систему реально замечали за убийством процесса (на HyperOS «Без ограничений» ≠ исключение из Doze)
-        if (!(ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName) && exitCounts(ctx).first > 0) f += "⚠ Систему замечали за остановкой процесса Гидры, а исключения из экономии батареи нет."
+        if (!BatteryHelper.ok(ctx) && exitCounts(ctx).first > 0) f += "⚠ Систему замечали за остановкой процесса Гидры, а исключения из экономии батареи нет."
         if (VpnService.prepare(ctx) != null) f += "⛔ нет согласия на VPN: туннель не поднимется, пока не нажать «Разрешить» в окне системы."
         val miss = missingSplitApps(ctx, prefs)
         if (miss.isNotEmpty()) f += "⚠ выбранные для туннеля приложения не найдены: ${miss.joinToString(", ")} (не установлены или скрыты от Гидры)."
