@@ -1072,7 +1072,15 @@ private fun effectiveProtocol(): String {
         if (raw.contains("нет интернета")) {
             if (noNetSince == 0L) noNetSince = now
             // но не вечно: если «нет интернета» держится больше 15 мин, а Android считает сеть проверенной — разбираемся со слотом
-            if (now - noNetSince < 15 * 60_000L || !anyUnderlyingValidated()) { connFailSince = 0L; return }
+            // патч 143: ядро само проверяет сеть запросами — слот тут ни при чём, не наказываем (28.12: 25 ложных за ночь).
+            // Если «нет интернета» держится 15 мин при проверенной Android сети — один перезапуск без штрафа слоту.
+            connFailSince = 0L
+            if (now - noNetSince >= 15 * 60_000L && anyUnderlyingValidated()) {
+                noNetSince = now
+                jlog("ядро 15 мин не видит интернет при рабочей сети — перезапускаю туннель")
+                handler.post { performHeal("full", manual = false, reason = "ядро не видит интернет") }
+            }
+            return
         } else noNetSince = 0L
         if (!anyUnderlyingValidated() || now - lastNetEventAt < 60_000L) { connFailSince = 0L; return }
         if (connFailSince == 0L) { connFailSince = now; return }

@@ -10,7 +10,17 @@ var idle atomic.Bool
 const idleEvery = 3
 
 // SetIdle включает экономный режим (экран погашен).
-func SetIdle(v bool) { idle.Store(v) }
+func SetIdle(v bool) {
+	if idle.Swap(v) && !v {
+		// патч 143: экран включили — тот, кто ждёт сеть, проверяет её сразу, а не через полминуты
+		select {
+		case screenWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+var screenWake = make(chan struct{}, 1)
 
 // idleSkip — пропустить ли этот тик монитора; n считает тики вызывающего.
 // Патч 142: busy (есть неудачная проба или идёт трафик приложений) — проверяем в полном темпе, лечение не откладывается.

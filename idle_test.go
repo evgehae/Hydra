@@ -28,3 +28,20 @@ func TestIdleSkip(t *testing.T) {
 		t.Fatal("при включённом экране тики не пропускаются")
 	}
 }
+
+func TestScreenWake(t *testing.T) {
+	select {
+	case <-screenWake:
+	default:
+	}
+	SetIdle(false)
+	if len(screenWake) != 0 {
+		t.Fatal("без гашения экрана будить некого")
+	}
+	SetIdle(true)
+	SetIdle(false)
+	if len(screenWake) != 1 {
+		t.Fatal("включение экрана должно будить ожидание сети")
+	}
+	<-screenWake
+}

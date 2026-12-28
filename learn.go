@@ -554,6 +554,8 @@ func (e *Engine) waitOnline(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-e.cfg.NetChanged:
+		case <-screenWake:
+			iv, start = 3*time.Second, time.Now()
 		case <-time.After(iv):
 		}
 		if e.cfg.NetState != nil {
