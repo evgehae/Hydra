@@ -159,6 +159,7 @@ fun FxCreature() {
         val t = time.value
         if (kind == "snake" || kind == "both") snake(t * 1.5f)
         if (kind == "spider" || kind == "both") spider(t)
+        if (kind != "snake" && kind != "spider" && kind != "both") beast(kind, t, Look.colors["snake"]?.let { Color(it) })
     }
 }
 
@@ -282,6 +283,8 @@ fun FxEyes() {
                 val scan = c.y - 20f * d + 40f * d * frac(t * 0.6f)
                 drawLine(color.copy(alpha = 0.5f), Offset(c.x - 32f * d, scan), Offset(c.x + 32f * d, scan), 1.5f * d)
             }
+            "alien", "scanner", "demon", "frosty", "sight", "skull", "owl", "hypno" ->
+                extraEyes(kind, t, lid, look, cx, cy, Look.colors["eyes"]?.let { Color(it) })
             else -> {
                 val color = Look.color("eyes", Color(0xFF9CFF2E))
                 for (k in listOf(-1f, 1f)) {
@@ -498,7 +501,12 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
                     .clickable(onClick = onClick)
                     .padding(7.dp)
             ) {
-                if (kind == "star") {
+                if (kind in vehicleToggles) {
+                    val time = animSeconds()
+                    Canvas(Modifier.fillMaxSize()) {
+                        vehicle(kind, offset.toPx(), 62.dp.toPx(), time.value, on || busy, thumb)
+                    }
+                } else if (kind == "star") {
                     val time = animSeconds()
                     Canvas(Modifier.offset(x = offset).size(62.dp)) {
                         val d = density

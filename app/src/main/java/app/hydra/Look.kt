@@ -33,10 +33,15 @@ object Look {
         Choice("hell", "Адское пламя"), Choice("ocean", "Океан с акулой"), Choice("forest", "Волшебный лес"),
         Choice("steam", "Шестерёнки и пар"),
     )
-    val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"))
+    val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"),
+        Choice("tanks", "Танки"), Choice("jets", "Истребители"), Choice("salvo", "Ракетные залпы"), Choice("ufos", "Летающие тарелки"),
+        Choice("aliens", "Пришельцы"), Choice("asteroids", "Астероиды"), Choice("dragon", "Дракон"), Choice("bats", "Летучие мыши"),
+        Choice("ghosts", "Призраки"), Choice("fish", "Стая рыб"), Choice("drones", "Дроны"), Choice("penguins", "Пингвины"))
     val eyes = listOf(
         Choice("none", "Без глаз"), Choice("evil", "Злые с ухмылкой"), Choice("cartoon", "Мультяшные"),
         Choice("cat", "Кошачьи"), Choice("cyclops", "Циклоп"), Choice("robot", "Робот"),
+        Choice("alien", "Инопланетные"), Choice("scanner", "Сканер"), Choice("demon", "Демон с рогами"), Choice("frosty", "Ледяные"),
+        Choice("sight", "Прицелы"), Choice("skull", "Череп"), Choice("owl", "Сова"), Choice("hypno", "Гипноз"),
     )
     val titles = listOf(
         Choice("classic", "Обычный"), Choice("fire", "Огонь переливается"), Choice("rainbow", "Радуга"),
@@ -57,6 +62,7 @@ object Look {
         Choice("ring", "Кнопка с вращением"), Choice("orbit", "Орбита"), Choice("star", "Крутящаяся звезда"),
         Choice("neon", "Неоновый"), Choice("eye", "Глаз открывается"),
         Choice("planet", "Планета со спутником"), Choice("radar", "Радар"), Choice("crystal", "Кристалл"), Choice("gear", "Шестерня"),
+        Choice("tank", "Танк"), Choice("rocket", "Ракета"), Choice("saucer", "Тарелка"), Choice("fish", "Рыбка"), Choice("snowflake", "Снежинка"),
     )
     val shapes = listOf(Choice("sharp", "Прямые"), Choice("soft", "Мягкие"), Choice("round", "Круглые"), Choice("cut", "Срезанные"))
     val borders = listOf(Choice("none", "Без рамки"), Choice("accent", "Цветная"), Choice("neon", "Неоновая"), Choice("rainbow", "Бегущая радуга"))
@@ -254,16 +260,16 @@ object Look {
             "neon" -> { background = "violet"; effect = "stars"; title = "neon"; toggle = "neon"; border = "rainbow"; transition = "zoom"; c("accent" to 0xFFFF2EC4) }
             "matrix" -> { effect = "matrix"; title = "glitch"; font = "mono"; shape = "sharp"; border = "accent"; toggle = "square"; c("accent" to 0xFF22C55E, "text" to 0xFFB9FFC9, "title" to 0xFF39FF6A) }
             "quiet" -> { title = "classic"; animate = false; transition = "none" }
-            "galaxy" -> { effect = "galaxy"; eye = "cyclops"; title = "cosmic"; toggle = "planet"; border = "neon"; transition = "warp"; c("accent" to 0xFF7C5CFF, "eyes" to 0xFF6FFFB0) }
-            "war" -> { background = "custom"; effect = "war"; eye = "robot"; title = "metal"; font = "RussoOne-Regular"; toggle = "radar"; shape = "cut"; border = "accent"; transition = "boot"; c("bg" to 0xFF2C3320, "bg2" to 0xFF0C0F08, "accent" to 0xFF8FA83A, "eyes" to 0xFFFF2B2B) }
-            "cyber" -> { background = "violet"; effect = "city"; eye = "robot"; title = "holo"; toggle = "neon"; shape = "cut"; border = "rainbow"; transition = "warp"; c("accent" to 0xFF00D8FF, "eyes" to 0xFF00F0FF) }
-            "apocalypse" -> { background = "blood"; effect = "ruins"; eye = "evil"; title = "burnt"; font = "RubikWetPaint-Regular"; toggle = "power"; border = "accent"; c("accent" to 0xFFE8661A, "eyes" to 0xFFFF3B1F) }
-            "frost" -> { background = "custom"; effect = "frost"; eye = "cat"; title = "ice"; toggle = "crystal"; shape = "cut"; border = "neon"; c("bg" to 0xFF1C4A66, "bg2" to 0xFF04121C, "accent" to 0xFF4FC3FF, "eyes" to 0xFF9FE8FF) }
+            "galaxy" -> { effect = "galaxy"; eye = "cyclops"; title = "cosmic"; toggle = "planet"; border = "neon"; transition = "warp"; c("accent" to 0xFF7C5CFF, "eyes" to 0xFF6FFFB0); creature = "ufos"; eye = "alien"; toggle = "saucer" }
+            "war" -> { background = "custom"; effect = "war"; eye = "robot"; title = "metal"; font = "RussoOne-Regular"; toggle = "radar"; shape = "cut"; border = "accent"; transition = "boot"; c("bg" to 0xFF2C3320, "bg2" to 0xFF0C0F08, "accent" to 0xFF8FA83A, "eyes" to 0xFFFF2B2B); creature = "salvo"; eye = "sight"; toggle = "tank" }
+            "cyber" -> { background = "violet"; effect = "city"; eye = "robot"; title = "holo"; toggle = "neon"; shape = "cut"; border = "rainbow"; transition = "warp"; c("accent" to 0xFF00D8FF, "eyes" to 0xFF00F0FF); creature = "drones"; eye = "scanner" }
+            "apocalypse" -> { background = "blood"; effect = "ruins"; eye = "evil"; title = "burnt"; font = "RubikWetPaint-Regular"; toggle = "power"; border = "accent"; c("accent" to 0xFFE8661A, "eyes" to 0xFFFF3B1F); creature = "jets"; eye = "skull" }
+            "frost" -> { background = "custom"; effect = "frost"; eye = "cat"; title = "ice"; toggle = "crystal"; shape = "cut"; border = "neon"; c("bg" to 0xFF1C4A66, "bg2" to 0xFF04121C, "accent" to 0xFF4FC3FF, "eyes" to 0xFF9FE8FF); creature = "penguins"; eye = "frosty"; toggle = "snowflake" }
             "hacker" -> { effect = "darknet"; eye = "robot"; title = "terminal"; font = "mono"; toggle = "square"; shape = "sharp"; border = "accent"; transition = "boot"; c("accent" to 0xFF1FBF52, "text" to 0xFFB9FFC9, "eyes" to 0xFF39FF6A) }
-            "demon" -> { background = "blood"; effect = "hell"; eye = "evil"; title = "fire"; toggle = "eye"; creature = "snake"; border = "neon"; c("accent" to 0xFFFF3B12, "eyes" to 0xFFFFB01F, "snake" to 0xFF8A1208) }
-            "ocean" -> { background = "ocean"; effect = "ocean"; eye = "cartoon"; title = "ice"; toggle = "orbit"; shape = "round"; c("accent" to 0xFF12A8C8) }
-            "forest" -> { background = "toxic"; effect = "forest"; eye = "cat"; title = "neon"; font = "Neucha"; toggle = "ring"; shape = "round"; c("accent" to 0xFF5DBB46, "title" to 0xFFC8FF5A) }
-            "steam" -> { background = "custom"; effect = "steam"; title = "metal"; font = "RussoOne-Regular"; toggle = "gear"; border = "accent"; c("bg" to 0xFF3A2414, "bg2" to 0xFF0E0804, "accent" to 0xFFC2803A) }
+            "demon" -> { background = "blood"; effect = "hell"; eye = "evil"; title = "fire"; toggle = "eye"; creature = "snake"; border = "neon"; c("accent" to 0xFFFF3B12, "eyes" to 0xFFFFB01F, "snake" to 0xFF8A1208); creature = "dragon"; eye = "demon" }
+            "ocean" -> { background = "ocean"; effect = "ocean"; eye = "cartoon"; title = "ice"; toggle = "orbit"; shape = "round"; c("accent" to 0xFF12A8C8); creature = "fish"; toggle = "fish" }
+            "forest" -> { background = "toxic"; effect = "forest"; eye = "cat"; title = "neon"; font = "Neucha"; toggle = "ring"; shape = "round"; c("accent" to 0xFF5DBB46, "title" to 0xFFC8FF5A); creature = "bats"; eye = "owl" }
+            "steam" -> { background = "custom"; effect = "steam"; title = "metal"; font = "RussoOne-Regular"; toggle = "gear"; border = "accent"; c("bg" to 0xFF3A2414, "bg2" to 0xFF0E0804, "accent" to 0xFFC2803A); eye = "hypno" }
         }
         save()
     }
