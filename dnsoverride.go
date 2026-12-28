@@ -100,7 +100,7 @@ func dnsReadName(dns []byte, off int) (string, int, bool) {
 // dnsOverrideReply: если pkt — IPv4/UDP-запрос DNS к имени из карты, возвращает готовый IP-пакет с ответом, иначе nil.
 func dnsOverrideReply(pkt []byte) []byte {
 	m, _ := dnsOv.Load().(*dnsOvMap)
-	if m == nil || len(m.exact)+len(m.suffix) == 0 {
+	if (m == nil || len(m.exact)+len(m.suffix) == 0) && !blockActive() {
 		return nil
 	}
 	if len(pkt) < 20+8+12 || pkt[0]>>4 != 4 || pkt[9] != 17 {
@@ -136,7 +136,13 @@ func dnsOverrideReply(pkt []byte) []byte {
 	if binary.BigEndian.Uint16(dns[off+2:]) != 1 || (qtype != 1 && qtype != 28 && qtype != 65) { // Патч 55: HTTPS-запись (65) с подсказками адресов тоже глушим
 		return nil
 	}
-	ips := m.lookup(name)
+	var ips []net.IP
+	if m != nil {
+		ips = m.lookup(name)
+	}
+	if ips == nil && blocked(name) { // патч 147: реклама и трекеры получают пустой адрес; подмена ИИ главнее
+		ips = []net.IP{net.IPv4zero.To4()}
+	}
 	if ips == nil {
 		return nil
 	}
@@ -231,7 +237,7 @@ func dnsAAAAEmptyReply(pkt []byte) []byte {
 // возвращается к обычному DNS, который мы и видим.
 func dotResetReply(pkt []byte) []byte {
 	m, _ := dnsOv.Load().(*dnsOvMap)
-	if m == nil || len(m.exact)+len(m.suffix) == 0 {
+	if (m == nil || len(m.exact)+len(m.suffix) == 0) && !blockActive() {
 		return nil
 	}
 	if len(pkt) < 40 || pkt[0]>>4 != 4 || pkt[9] != 6 {

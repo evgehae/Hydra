@@ -31,6 +31,9 @@ import java.io.FileDescriptor
 class HydraVpnService : VpnService() {
 
     companion object {
+        private val PORTAL_APPS = listOf(
+            "com.android.captiveportallogin", "com.google.android.captiveportallogin",
+        )
         const val ACTION_START = "app.hydra.action.START"
         const val ACTION_STOP = "app.hydra.action.STOP"
         /** Ручной/авто сброс туннеля: extra "level" = soft | full | hard */
@@ -589,6 +592,7 @@ class HydraVpnService : VpnService() {
             mobile.Mobile.setIPv6(prefs.ipv6 || Ext.wantV6(this))
             mobile.Mobile.setIpMode(Ext.ipMode(this))
             Priors.load(this)
+            AdBlock.apply(this) { jlog("🧹 реклама: $it") }
             // Патч 96: в особом режиме Go-шлюз перебирал стратегии одного аккаунта и уходил на HKG (547 мс), хотя Telegram зависит от
         // выходного IP аккаунта (на WARP-229 и 248 ✔, на 190, 219, 223, 230 ✘ при одном и том же HEL). Слоты меняет пул (Kotlin).
         mobile.Mobile.setServiceGate(prefs.tgGate && !prefs.specialWarpMode && !prefs.tgTunnel)
@@ -766,7 +770,8 @@ class HydraVpnService : VpnService() {
                 return
             }
         } else {
-            for (p in (apps + ru).distinct()) {
+            // патч 147: системное окно входа в Wi-Fi (отель, метро, кафе) — всегда мимо туннеля, иначе не войти
+            for (p in (apps + ru + PORTAL_APPS).distinct()) {
                 try {
                     b.addDisallowedApplication(p)
                 } catch (e: Exception) {
@@ -816,7 +821,7 @@ class HydraVpnService : VpnService() {
         if (prefs.useRoot) {
             // Патч 54: root-команды — в фоне (раньше блокировали главный поток); kill-switch без жёсткого tun0 и с исключением самой Гидры
             val splitOnly = prefs.splitOnlySelected
-            val exApps = (prefs.splitApps.toList() + ru).distinct()
+            val exApps = (prefs.splitApps.toList() + ru + PORTAL_APPS).distinct()
             val exDsts = (prefs.excludedRoutes.split(',', ';', ' ', '\n').map { it.trim() } +
                 (try { AiDns.proxyRoutes(this) } catch (_: Throwable) { emptyList() }))
                 .filter { it.matches(Regex("[0-9a-fA-F:./]+")) }.distinct()

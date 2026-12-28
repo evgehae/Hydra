@@ -262,6 +262,29 @@ fun AdvancedScreen(
     val bodies = mapOf<String, @Composable () -> Unit>(
         "apps" to {
         SettingRow(stringResource(R.string.conn_apps), onClick = onApps)
+        var ads by remember { mutableStateOf(AdBlock.enabled(ctx)) }
+        var adsNote by remember { mutableStateOf("Действует сразу. Не работает, если в Android прописан свой «Частный DNS».") }
+        SettingSwitchRow("Блокировать рекламу и трекеры", subtitle = adsNote, checked = ads, onChange = {
+            ads = it
+            Ext.setBool(ctx, "adblock", it)
+            adsNote = if (it) "Загружаю список…" else "Выключено"
+            AdBlock.apply(ctx) { msg -> adsNote = msg }
+        })
+        // Android держит только один VPN: вместе со сторонним VPN обход ИИ возможен лишь через «Частный DNS»
+        SettingRow(
+            "ИИ без Hydra VPN (частный DNS)",
+            subtitle = "Для тех, кто пользуется другим VPN: копирует адрес DNS и открывает настройки сети. Срабатывает не со всеми VPN",
+            onClick = {
+                val host = (AiDns.providers.firstOrNull { it.id == prefs.aiDnsProvider && it.hostname.isNotBlank() }
+                    ?: AiDns.providers.firstOrNull { it.hostname.isNotBlank() })?.hostname
+                if (host != null) {
+                    val cb = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("dns", host))
+                    android.widget.Toast.makeText(ctx, "Скопировано: $host. Вставь в «Частный DNS»", android.widget.Toast.LENGTH_LONG).show()
+                    try { ctx.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Throwable) { }
+                }
+            },
+        )
         var ruDirect by remember { mutableStateOf(prefs.ruDirect) }
         SettingSwitchRow(
             "Российские приложения напрямую",

@@ -32,6 +32,7 @@ func TgTunnelState() string { return "off" }
 func TrapCount() int64    { return 0 }
 func TrapSummary() string { return "" }
 func TrapNote(msg string)  {}
+func SetBlockList(text string) int { return 0 }
 func SetIdle(v bool)      {}
 func SetTrapHeal(v bool)  {}
 
