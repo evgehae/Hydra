@@ -143,6 +143,7 @@ fun FxBackground() {
                 val color = listOf(Color(0xFF2CF59A), Color(0xFF3BA7FF), Color(0xFFB04CFF))[i]
                 drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent), c, w * 0.75f), w * 0.75f, c)
             }
+            else -> scene(effect, t, tint)
         }
         Unit
     }
@@ -338,6 +339,11 @@ fun WarpTitle() {
         "ice" -> Brush.linearGradient(listOf(Color(0xFF7FD4FF), Color.White, Color(0xFF2E8BFF)), Offset(t * 160f, 0f), Offset(t * 160f + 260f, 180f), TileMode.Mirror)
         "neon" -> Brush.linearGradient(listOf(Color.White, base))
         "glitch" -> Brush.linearGradient(listOf(base, base))
+        "cosmic" -> Brush.linearGradient(listOf(Color(0xFF8A5CFF), Color.White, Color(0xFF3BC8FF), Color(0xFFFF6AD5)), Offset(t * 120f, 0f), Offset(t * 120f + 420f, 200f), TileMode.Mirror)
+        "metal" -> Brush.linearGradient(listOf(Color(0xFF5C6150), Color(0xFFE8E8DA), Color(0xFF7C8268), Color(0xFF3A3F30)), Offset(t * 60f, 0f), Offset(t * 60f + 200f, 220f), TileMode.Mirror)
+        "holo" -> Brush.linearGradient(listOf(Color(0xCC00F0FF), Color(0x6600F0FF), Color(0xCCFF4FD8), Color(0x66FFFFFF)), Offset(0f, -t * 90f), Offset(0f, -t * 90f + 44f), TileMode.Repeated)
+        "burnt" -> Brush.linearGradient(listOf(Color(0xFF2A1A12), Color(0xFFFF6A1F), Color(0xFF3A2418), Color(0xFF8A2A08), Color(0xFF1A100C)), Offset(sin(t * 0.7f) * 40f, 0f), Offset(90f, 130f), TileMode.Mirror)
+        "terminal" -> Brush.linearGradient(listOf(Color(0xFF39FF6A), Color(0xFF12A83C)), Offset(0f, 0f), Offset(0f, 8f), TileMode.Mirror)
         else -> Brush.linearGradient(
             if (custom) listOf(base, base) else listOf(Color(0xFFFF3B2F), Color(0xFFFF7A33), Color(0xFFE5301F), Color(0xFFFF5A3C))
         )
@@ -346,6 +352,11 @@ fun WarpTitle() {
         "neon" -> Shadow(base, Offset.Zero, 24f + 26f * abs(sin(t * 2f)))
         "fire" -> Shadow(Color(0xFFFF5A00), Offset(sin(t * 11f) * 2f, -6f - 6f * abs(sin(t * 7f))), 28f)
         "ice" -> Shadow(Color(0xFF4FC3FF), Offset.Zero, 18f)
+        "cosmic" -> Shadow(Color(0xFF8A5CFF), Offset.Zero, 26f + 14f * abs(sin(t)))
+        "holo" -> Shadow(Color(0xFF00E5FF), Offset(sin(t * 9f) * 3f, 0f), 20f)
+        "terminal" -> Shadow(Color(0xFF22E55C), Offset.Zero, 14f)
+        "metal" -> Shadow(Color.Black, Offset(3f, 5f), 2f)
+        "burnt" -> Shadow(Color(0xFFFF3B00), Offset(0f, -4f), 14f)
         else -> null
     }
     val jolt = kind == "glitch" && (t % 2.3f) < 0.25f
@@ -382,7 +393,7 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
     val thumb = Look.color("thumb", Color.White)
     val label = if (on) "ВКЛ" else if (busy) "…" else "ВЫКЛ"
     when (kind) {
-        "power", "ring", "orbit", "neon", "eye" -> {
+        "power", "ring", "orbit", "neon", "eye", "planet", "radar", "crystal", "gear" -> {
             val time = animSeconds()
             Box(Modifier.size(132.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -412,6 +423,47 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
                             for (k in 1..5) drawCircle(color.copy(alpha = pulse * 0.13f), r - 10f * d, c, style = Stroke(k * 5f * d))
                             drawCircle(color, r - 10f * d, c, style = Stroke(4f * d))
                         }
+                        "planet" -> {
+                            val body = if (right) track else Color(0xFF444444)
+                            drawCircle(Brush.radialGradient(listOf(Color.White, body, Color.Black), c - Offset(14f * d, 14f * d), r), r - 24f * d, c)
+                            drawOval(thumb.copy(alpha = 0.7f), c - Offset(r - 4f * d, 14f * d), Size((r - 4f * d) * 2f, 28f * d), style = Stroke(2.5f * d))
+                            val a = t * if (busy) 5f else if (on) 1.8f else 0.4f
+                            drawCircle(thumb, 7f * d, c + Offset(cos(a) * (r - 8f * d), sin(a) * 16f * d))
+                        }
+                        "radar" -> {
+                            val g = if (right) track else Color(0xFF666666)
+                            drawCircle(Color(0xCC000000), r - 4f * d, c)
+                            for (k in 1..3) drawCircle(g.copy(alpha = 0.6f), (r - 4f * d) * k / 3f, c, style = Stroke(1.5f * d))
+                            val a = t * if (busy) 320f else if (on) 120f else 30f
+                            val box = Size(size.width - 8f * d, size.height - 8f * d)
+                            for (k in 0..5) drawArc(g.copy(alpha = 0.5f - k * 0.08f), a - k * 9f, 9f, true, Offset(4f * d, 4f * d), box)
+                        }
+                        "crystal" -> {
+                            val g = if (right) track else Color(0xFF555555)
+                            val gem = Path()
+                            for (k in 0 until 6) {
+                                val a = k * PI.toFloat() / 3f - PI.toFloat() / 2f
+                                val p = c + Offset(cos(a) * (r - 6f * d), sin(a) * (r - 6f * d))
+                                if (k == 0) gem.moveTo(p.x, p.y) else gem.lineTo(p.x, p.y)
+                            }
+                            gem.close()
+                            drawPath(gem, g.copy(alpha = 0.85f))
+                            drawPath(gem, Color.White, style = Stroke(2f * d))
+                            for (k in 0 until 6) {
+                                val a = k * PI.toFloat() / 3f - PI.toFloat() / 2f
+                                drawLine(Color.White.copy(alpha = if (right && floor(t * 6f).toInt() % 6 == k) 0.9f else 0.25f), c, c + Offset(cos(a) * (r - 6f * d), sin(a) * (r - 6f * d)), 1.5f * d)
+                            }
+                        }
+                        "gear" -> {
+                            val g = if (right) track else Color(0xFF555555)
+                            val a = t * if (busy) 6f else if (on) 1.2f else 0f
+                            for (k in 0 until 10) {
+                                val b = a + k * PI.toFloat() / 5f
+                                drawLine(g, c + Offset(cos(b) * (r - 22f * d), sin(b) * (r - 22f * d)), c + Offset(cos(b) * (r - 5f * d), sin(b) * (r - 5f * d)), 13f * d)
+                            }
+                            drawCircle(g, r - 18f * d, c)
+                            drawCircle(Color(0xCC000000), r - 34f * d, c)
+                        }
                         else -> {
                             val open = if (on) 1f else if (busy) 0.45f else 0.08f
                             val eye = Path().apply {
@@ -431,7 +483,7 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
                     }
                     Unit
                 }
-                if (kind == "power" || kind == "ring" || kind == "orbit" || kind == "neon") {
+                if (kind != "eye") {
                     Text(label, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
             }

@@ -340,7 +340,8 @@ fun ChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            // длинный список должен прокручиваться
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 options.forEach { (code, label) ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onPick(code) },

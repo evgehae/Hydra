@@ -1,5 +1,7 @@
 package app.hydra
 
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
@@ -178,6 +180,8 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
                     "fade" -> fadeIn() togetherWith fadeOut()
                     "slide" -> (slideInHorizontally { it } + fadeIn()) togetherWith (slideOutHorizontally { -it / 2 } + fadeOut())
                     "zoom" -> (scaleIn(initialScale = 0.8f) + fadeIn()) togetherWith fadeOut()
+                    "warp" -> (scaleIn(initialScale = 0.2f) + fadeIn()) togetherWith (scaleOut(targetScale = 2.5f) + fadeOut())
+                    "boot" -> (expandVertically() + fadeIn()) togetherWith fadeOut()
                     else -> EnterTransition.None togetherWith ExitTransition.None
                 }
             },

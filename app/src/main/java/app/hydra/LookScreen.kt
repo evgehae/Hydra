@@ -82,6 +82,7 @@ fun lookBorder(): BorderStroke? {
 fun LookScreen(onBack: () -> Unit) {
     var dlg by remember { mutableStateOf("") }
     var colorKey by remember { mutableStateOf("") }
+    var dayPart by remember { mutableStateOf("") }
 
     class Pick(val id: String, val name: String, val list: List<Look.Choice>, val value: () -> String, val set: (String) -> Unit)
     val picks = listOf(
@@ -99,10 +100,16 @@ fun LookScreen(onBack: () -> Unit) {
 
     SubPage("Оформление", onBack = onBack) {
         SectionLabel("Готовые наборы")
-        listOf(
-            "newyear" to "🎄 Новый год", "halloween" to "🎃 Жуть", "neon" to "💜 Неон",
-            "matrix" to "🟩 Матрица", "quiet" to "🌑 Тихий AMOLED", "default" to "↩ Как было",
-        ).forEach { (code, name) -> SettingRow(name, onClick = { Look.preset(code) }) }
+        SettingRow("🎲 Случайная тема", subtitle = "Жми, пока не понравится", onClick = { Look.random() })
+        var all by remember { mutableStateOf(false) }
+        SettingRow(if (all) "Свернуть наборы ▲" else "Все наборы (${Look.presets.size}) ▼", onClick = { all = !all })
+        if (all) Look.presets.forEach { (code, name) -> SettingRow(name, onClick = { Look.preset(code) }) }
+
+        SectionLabel("Живые темы по времени суток")
+        SettingSwitchRow("Менять тему самой", subtitle = "Утром, днём, вечером и ночью — свой набор", checked = Look.living, onChange = { Look.setLivingOn(it) })
+        if (Look.living) Look.dayParts.forEach { (part, name) ->
+            SettingRow(name, value = Look.presets.firstOrNull { it.first == Look.parts[part] }?.second, onClick = { dayPart = part })
+        }
 
         SectionLabel("Проверь ползунок")
         var demo by remember { mutableStateOf(true) }
@@ -110,7 +117,7 @@ fun LookScreen(onBack: () -> Unit) {
             BigToggle(on = demo, busy = false, onClick = { demo = !demo })
         }
 
-        SectionLabel("Вид")
+        SectionLabel("Конструктор: смешивай как хочешь")
         SettingSwitchRow("Анимации", subtitle = "Выключи, чтобы беречь батарею", checked = Look.animate, onChange = { Look.animate = it; Look.save() })
         picks.forEach { p ->
             SettingRow(p.name, value = p.list.firstOrNull { it.code == p.value() }?.label, onClick = { dlg = p.id })
@@ -173,6 +180,16 @@ fun LookScreen(onBack: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { dlg = "" }) { Text("Закрыть") } }
+        )
+    }
+
+    if (dayPart.isNotEmpty()) {
+        ChoiceDialog(
+            title = "Какой набор",
+            options = Look.presets.map { it.first to it.second },
+            selected = Look.parts[dayPart] ?: "",
+            onPick = { Look.setPart(dayPart, it); dayPart = "" },
+            onDismiss = { dayPart = "" },
         )
     }
 

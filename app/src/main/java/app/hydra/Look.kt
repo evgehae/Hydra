@@ -28,6 +28,10 @@ object Look {
         Choice("none", "Нет"), Choice("snow", "Снегопад"), Choice("stars", "Звёзды"), Choice("fireworks", "Салют"),
         Choice("sparks", "Искры снизу"), Choice("bubbles", "Пузыри"), Choice("rain", "Дождь"),
         Choice("matrix", "Матрица"), Choice("aurora", "Северное сияние"),
+        Choice("galaxy", "Космос с НЛО"), Choice("war", "Поле боя"), Choice("city", "Киберпанк-город"),
+        Choice("ruins", "Апокалипсис"), Choice("frost", "Метель и узоры"), Choice("darknet", "Даркнет"),
+        Choice("hell", "Адское пламя"), Choice("ocean", "Океан с акулой"), Choice("forest", "Волшебный лес"),
+        Choice("steam", "Шестерёнки и пар"),
     )
     val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"))
     val eyes = listOf(
@@ -37,6 +41,8 @@ object Look {
     val titles = listOf(
         Choice("classic", "Обычный"), Choice("fire", "Огонь переливается"), Choice("rainbow", "Радуга"),
         Choice("neon", "Неон пульсирует"), Choice("ice", "Лёд"), Choice("glitch", "Помехи"),
+        Choice("cosmic", "Космическое свечение"), Choice("metal", "Армейский металл"), Choice("holo", "Голограмма"),
+        Choice("burnt", "Обгоревшая"), Choice("terminal", "Терминал"),
     )
     val fonts = listOf(
         Choice("default", "Обычный"), Choice("serif", "С засечками"), Choice("mono", "Моноширинный"),
@@ -50,10 +56,12 @@ object Look {
         Choice("classic", "Ползунок"), Choice("square", "Квадратный"), Choice("power", "Круглая кнопка"),
         Choice("ring", "Кнопка с вращением"), Choice("orbit", "Орбита"), Choice("star", "Крутящаяся звезда"),
         Choice("neon", "Неоновый"), Choice("eye", "Глаз открывается"),
+        Choice("planet", "Планета со спутником"), Choice("radar", "Радар"), Choice("crystal", "Кристалл"), Choice("gear", "Шестерня"),
     )
     val shapes = listOf(Choice("sharp", "Прямые"), Choice("soft", "Мягкие"), Choice("round", "Круглые"), Choice("cut", "Срезанные"))
     val borders = listOf(Choice("none", "Без рамки"), Choice("accent", "Цветная"), Choice("neon", "Неоновая"), Choice("rainbow", "Бегущая радуга"))
-    val transitions = listOf(Choice("none", "Без анимации"), Choice("fade", "Плавно"), Choice("slide", "Сдвиг"), Choice("zoom", "Увеличение"))
+    val transitions = listOf(Choice("none", "Без анимации"), Choice("fade", "Плавно"), Choice("slide", "Сдвиг"), Choice("zoom", "Увеличение"),
+        Choice("warp", "Гиперпрыжок"), Choice("boot", "Загрузка системы"))
     val blocks = listOf(
         "meters" to "Скорость и качество", "colo" to "Дата-центр и пинг", "switch" to "Кнопка «Сменить конфиг»",
         "services" to "Статус Telegram и YouTube", "ai" to "Карточка обхода ИИ",
@@ -69,6 +77,18 @@ object Look {
         "title" to "Надпись WARP", "subtitle" to "Надпись CLAUDE", "text" to "Текст", "card" to "Окошки и строки",
         "bg" to "Фон (верх)", "bg2" to "Фон (низ)", "fx" to "Снег и частицы", "eyes" to "Глаза", "snake" to "Змея и паук",
     )
+
+    val presets = listOf(
+        "galaxy" to "🚀 Космос", "war" to "🪖 Военный", "cyber" to "🌆 Киберпанк", "apocalypse" to "☄️ Апокалипсис",
+        "frost" to "❄️ Лёд", "hacker" to "💻 Хакер", "demon" to "😈 Демон", "ocean" to "🦈 Океан",
+        "forest" to "🌲 Волшебный лес", "steam" to "⚙️ Стимпанк", "newyear" to "🎄 Новый год", "halloween" to "🎃 Жуть",
+        "neon" to "💜 Неон", "matrix" to "🟩 Матрица", "quiet" to "🌑 Тихий AMOLED", "default" to "↩ Как было",
+    )
+    // живые темы: часть суток -> название
+    val dayParts = listOf("morning" to "Утро (6–11)", "day" to "День (11–18)", "evening" to "Вечер (18–23)", "night" to "Ночь (23–6)")
+    var living by mutableStateOf(false)
+    var parts by mutableStateOf(mapOf("morning" to "forest", "day" to "ocean", "evening" to "cyber", "night" to "galaxy"))
+    private var lastPart = ""
 
     var background by mutableStateOf("black")
     var effect by mutableStateOf("none")
@@ -106,6 +126,9 @@ object Look {
         val all = settingsSections.map { it.first }
         val saved = s("order", "").split(',').filter { it in all }.distinct()
         order = saved + all.filter { it !in saved }
+        living = p.getBoolean("living", false)
+        lastPart = s("last_part", "")
+        parts = dayParts.associate { it.first to s("part_" + it.first, parts.getValue(it.first)) }
         val map = HashMap<String, Int>()
         for ((key, _) in colorKeys) if (p.contains("c_$key")) map[key] = p.getInt("c_$key", 0)
         // патч 136 хранил цвет кодом
@@ -122,6 +145,8 @@ object Look {
             .putBoolean("animate", animate).putString("hidden", hidden.joinToString(","))
             .putString("order", order.joinToString(","))
         for ((k, v) in colors) e.putInt("c_$k", v)
+        e.putBoolean("living", living).putString("last_part", lastPart)
+        for ((k, v) in parts) e.putString("part_$k", v)
         e.apply()
     }
 
@@ -185,6 +210,39 @@ object Look {
         return Brush.verticalGradient(listOf(top, bottom))
     }
 
+    /** Случайное сочетание всего сразу. */
+    fun random() {
+        fun any(list: List<Choice>) = list.filter { it.code != "custom" }.random().code
+        background = any(backgrounds); effect = any(effects); eye = any(eyes); title = any(titles); toggle = any(toggles)
+        font = any(fonts); shape = any(shapes); border = any(borders); transition = any(transitions)
+        creature = if (kotlin.random.Random.nextInt(4) == 0) any(creatures) else "none"
+        val main = Color.hsv(kotlin.random.Random.nextFloat() * 359f, 0.8f, 0.9f)
+        colors = mapOf("accent" to main.toArgb())
+        animate = true
+        save()
+    }
+
+    /** Живые темы: вызывается раз в минуту; меняет оформление только при смене части суток. */
+    fun tick(hour: Int) {
+        if (!living) return
+        val now = when (hour) { in 6..10 -> "morning"; in 11..17 -> "day"; in 18..22 -> "evening"; else -> "night" }
+        if (now == lastPart) return
+        lastPart = now
+        preset(parts.getValue(now))
+    }
+
+    fun setLivingOn(on: Boolean) {
+        living = on
+        lastPart = ""
+        save()
+    }
+
+    fun setPart(part: String, theme: String) {
+        parts = parts + (part to theme)
+        lastPart = ""
+        save()
+    }
+
     /** Готовые наборы: одним нажатием. */
     fun preset(code: String) {
         colors = mapOf(); background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
@@ -196,6 +254,16 @@ object Look {
             "neon" -> { background = "violet"; effect = "stars"; title = "neon"; toggle = "neon"; border = "rainbow"; transition = "zoom"; c("accent" to 0xFFFF2EC4) }
             "matrix" -> { effect = "matrix"; title = "glitch"; font = "mono"; shape = "sharp"; border = "accent"; toggle = "square"; c("accent" to 0xFF22C55E, "text" to 0xFFB9FFC9, "title" to 0xFF39FF6A) }
             "quiet" -> { title = "classic"; animate = false; transition = "none" }
+            "galaxy" -> { effect = "galaxy"; eye = "cyclops"; title = "cosmic"; toggle = "planet"; border = "neon"; transition = "warp"; c("accent" to 0xFF7C5CFF, "eyes" to 0xFF6FFFB0) }
+            "war" -> { background = "custom"; effect = "war"; eye = "robot"; title = "metal"; font = "RussoOne-Regular"; toggle = "radar"; shape = "cut"; border = "accent"; transition = "boot"; c("bg" to 0xFF2C3320, "bg2" to 0xFF0C0F08, "accent" to 0xFF8FA83A, "eyes" to 0xFFFF2B2B) }
+            "cyber" -> { background = "violet"; effect = "city"; eye = "robot"; title = "holo"; toggle = "neon"; shape = "cut"; border = "rainbow"; transition = "warp"; c("accent" to 0xFF00D8FF, "eyes" to 0xFF00F0FF) }
+            "apocalypse" -> { background = "blood"; effect = "ruins"; eye = "evil"; title = "burnt"; font = "RubikWetPaint-Regular"; toggle = "power"; border = "accent"; c("accent" to 0xFFE8661A, "eyes" to 0xFFFF3B1F) }
+            "frost" -> { background = "custom"; effect = "frost"; eye = "cat"; title = "ice"; toggle = "crystal"; shape = "cut"; border = "neon"; c("bg" to 0xFF1C4A66, "bg2" to 0xFF04121C, "accent" to 0xFF4FC3FF, "eyes" to 0xFF9FE8FF) }
+            "hacker" -> { effect = "darknet"; eye = "robot"; title = "terminal"; font = "mono"; toggle = "square"; shape = "sharp"; border = "accent"; transition = "boot"; c("accent" to 0xFF1FBF52, "text" to 0xFFB9FFC9, "eyes" to 0xFF39FF6A) }
+            "demon" -> { background = "blood"; effect = "hell"; eye = "evil"; title = "fire"; toggle = "eye"; creature = "snake"; border = "neon"; c("accent" to 0xFFFF3B12, "eyes" to 0xFFFFB01F, "snake" to 0xFF8A1208) }
+            "ocean" -> { background = "ocean"; effect = "ocean"; eye = "cartoon"; title = "ice"; toggle = "orbit"; shape = "round"; c("accent" to 0xFF12A8C8) }
+            "forest" -> { background = "toxic"; effect = "forest"; eye = "cat"; title = "neon"; font = "Neucha"; toggle = "ring"; shape = "round"; c("accent" to 0xFF5DBB46, "title" to 0xFFC8FF5A) }
+            "steam" -> { background = "custom"; effect = "steam"; title = "metal"; font = "RussoOne-Regular"; toggle = "gear"; border = "accent"; c("bg" to 0xFF3A2414, "bg2" to 0xFF0E0804, "accent" to 0xFFC2803A) }
         }
         save()
     }
