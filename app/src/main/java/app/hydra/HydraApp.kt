@@ -23,6 +23,7 @@ class HydraApp : Application() {
             try {
                 AiDns.reload(this)
                 Priors.load(this)
+                TrafficLog.start(this)
                 AppPreset.ensure(this)
                 AiDns.startAuto(this)
             } catch (_: Throwable) {}

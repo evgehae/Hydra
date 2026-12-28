@@ -142,6 +142,18 @@ fun HomeScreen(
         else -> stringResource(R.string.home_not_private)
     }
 
+    // патч 149: «Трафик» и «Что нового»; после обновления список изменений показывается один раз
+    var info by remember { mutableStateOf("") }
+    val infoCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val v = try { infoCtx.packageManager.getPackageInfo(infoCtx.packageName, 0).versionName ?: "" } catch (t: Throwable) { "" }
+        val sp = infoCtx.getSharedPreferences("seen", android.content.Context.MODE_PRIVATE)
+        if (v.isNotEmpty() && sp.getString("v", "") != v) {
+            sp.edit().putString("v", v).apply()
+            info = "news"
+        }
+    }
+    if (info.isNotEmpty()) InfoDialog(info) { info = "" }
     // патч 138: экран не прокручивается; если не влезает, всё чуть уменьшается целиком
     Column(Modifier.fillMaxSize().navigationBarsPadding().shrinkToFit().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -161,6 +173,14 @@ fun HomeScreen(
                         onClick = { menu = false; onAdvanced() }
                     )
                     DropdownMenuItem(
+                        text = { Text("Трафик") },
+                        onClick = { menu = false; info = "traffic" }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Что нового") },
+                        onClick = { menu = false; info = "news" }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Оформление") },
                         onClick = { menu = false; onLook() }
                     )
@@ -173,9 +193,10 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(16.dp))
 
-        BigToggle(on = up, busy = busy, onClick = onTap)
-
-        Spacer(Modifier.height(16.dp))
+        if (!Look.toggleLow) {
+            BigToggle(on = up, busy = busy, onClick = onTap)
+            Spacer(Modifier.height(16.dp))
+        }
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(
@@ -210,6 +231,12 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant
             )
+        }
+
+        if (Look.toggleLow) {
+            Spacer(Modifier.height(20.dp))
+            BigToggle(on = up, busy = busy, onClick = onTap)
+            Spacer(Modifier.height(8.dp))
         }
 
         // Патч 50: быстрая смена конфига / стратегии

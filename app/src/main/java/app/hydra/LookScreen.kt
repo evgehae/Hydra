@@ -118,6 +118,7 @@ fun LookScreen(onBack: () -> Unit) {
         }
 
         SectionLabel("Конструктор: смешивай как хочешь")
+        SettingSwitchRow("Кнопка включения ниже", subtitle = "Ближе к центру, удобно одной рукой", checked = Look.toggleLow, onChange = { Look.toggleLow = it; Look.save() })
         SettingSwitchRow("Анимации", subtitle = "Выключи, чтобы беречь батарею", checked = Look.animate, onChange = { Look.animate = it; Look.save() })
         picks.forEach { p ->
             SettingRow(p.name, value = p.list.firstOrNull { it.code == p.value() }?.label, onClick = { dlg = p.id })

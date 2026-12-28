@@ -263,6 +263,7 @@ class HydraVpnService : VpnService() {
                 prefsNow.lastColo = colo
                 prefsNow.lastPingMs = rtt
                 try { HydraTileService.requestUpdate(this@HydraVpnService) } catch (_: Throwable) { }
+                try { WarpWidget.update(this@HydraVpnService) } catch (_: Throwable) { }
                 try { watchSlotConnect(prefsNow, raw) } catch (_: Throwable) { }
                 try { watchTgTunnel(prefsNow) } catch (_: Throwable) { }
                 if (!crashChecked) {

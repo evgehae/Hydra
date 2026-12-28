@@ -107,6 +107,8 @@ object Look {
     var border by mutableStateOf("none")
     var transition by mutableStateOf("fade")
     var animate by mutableStateOf(true)
+    // патч 149: кнопка ближе к центру — удобнее одной рукой
+    var toggleLow by mutableStateOf(true)
     var hidden by mutableStateOf(setOf<String>())
     var order by mutableStateOf(settingsSections.map { it.first })
     var colors by mutableStateOf(mapOf<String, Int>())
@@ -128,6 +130,7 @@ object Look {
         eye = s("eye", "none"); title = s("title", "fire"); font = s("font", "default"); toggle = s("toggle", "classic")
         shape = s("shape", "soft"); border = s("border", "none"); transition = s("transition", "fade")
         animate = p.getBoolean("animate", true)
+        toggleLow = p.getBoolean("toggle_low", true)
         hidden = s("hidden", "").split(',').filter { it.isNotEmpty() }.toSet()
         val all = settingsSections.map { it.first }
         val saved = s("order", "").split(',').filter { it in all }.distinct()
@@ -151,6 +154,7 @@ object Look {
             .putBoolean("animate", animate).putString("hidden", hidden.joinToString(","))
             .putString("order", order.joinToString(","))
         for ((k, v) in colors) e.putInt("c_$k", v)
+        e.putBoolean("toggle_low", toggleLow)
         e.putBoolean("living", living).putString("last_part", lastPart)
         for ((k, v) in parts) e.putString("part_$k", v)
         e.apply()
