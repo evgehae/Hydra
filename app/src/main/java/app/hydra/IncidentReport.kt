@@ -150,7 +150,7 @@ fun incidentSection(): String {
     incs.lastOrNull { it.kind == "CRASH" }?.let { finds.add("был ВЫЛЕТ приложения: " + it.raw.take(40) + " " + it.text.take(140)) }
     if (incs.any { it.kind == "CHECK_ABORTED" }) finds.add("проверки сервисов прерывались перезапусками (штраф при этом НЕ ставился — это уже исправлено патчем 60)")
     val killed = journal.count { it.contains("прошлая сессия оборвалась") }
-    if (killed > 0) finds.add("процесс убит/вылетел $killed раз (система убивает фон? исключи Гидру из экономии батареи)")
+    if (killed > 0) finds.add("сессия обрывалась $killed раз — сюда входят и обновления приложения; настоящие убийства системой смотри в «причинах завершения» (память, вылет, ANR)")
     val tdead = since(3600, "TUNNEL_DEAD")
     if (tdead >= 2) finds.add("туннель «переставал отвечать» $tdead раз за час — смотри снимки TUNNEL_DEAD ниже")
     val hf = since(3600, "HEALTH_FAIL")

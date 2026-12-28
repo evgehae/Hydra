@@ -449,7 +449,7 @@ func (m *Memory) Rank(net string, all []Strategy) []Strategy {
 		if st.Fail >= 2 && st.LastFail.After(st.LastOK) && time.Since(st.LastFail) < 15*time.Minute {
 			adj -= 0.25
 		}
-		return rate - pen - flaky + bonus + m.svcBonusLocked(net, s.ID) + adj
+		return rate - pen - flaky + bonus + m.svcBonusLocked(net, s.ID) + adj - flapPenalty(net, s.ID)
 	}
 	// Патч 55: оценка считается один раз на стратегию (раньше — в каждом сравнении сортировки), бандит подключён
 	sc := make(map[string]float64, len(out))

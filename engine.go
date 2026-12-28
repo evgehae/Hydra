@@ -720,7 +720,9 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 				bad++
 				Logf("   проба без ответа (%d из %d): %v", bad, e.cfg.BadProbes, err)
 				if bad >= e.cfg.BadProbes {
-					e.blame(nk, s.ID)
+					if e.blame(nk, s.ID) {
+						noteDeath(nk, s.ID)
+					}
 					e.emit("degraded", s.ID, "туннель перестал отвечать")
 					Logf("✘ туннель перестал отвечать — меняю стратегию")
 					Incident("TUNNEL_DEAD", "туннель перестал отвечать: %s | %s", s.ID, e.Snapshot())

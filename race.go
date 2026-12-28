@@ -629,7 +629,9 @@ func (e *Engine) raceRound(ctx context.Context, nk string, cands []Strategy, ski
 				Logf("   проба без ответа (%d из %d, в туннель ушло %d пакетов, пришло %d): %v", bad, limit,
 					sentN, recvN, err)
 				if bad >= limit {
-					e.blame(nk, p.s.ID)
+					if e.blame(nk, p.s.ID) {
+						noteDeath(nk, p.s.ID)
+					}
 					e.emit("degraded", p.s.ID, "туннель перестал отвечать")
 					Logf("✘ туннель перестал отвечать")
 					if failover("туннель перестал отвечать") {
