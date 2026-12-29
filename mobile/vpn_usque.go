@@ -320,6 +320,7 @@ func TrapCount() int64   { return hydra.TrapCount() }
 func TrapSummary() string { return hydra.TrapSummary() }
 func TrapNote(msg string) { hydra.TrapNote(msg) }
 func SetBlockList(text string) int { return hydra.SetBlockList(text) }
+func AINames() string          { return hydra.AINames() }
 func SetIdle(v bool)      { hydra.SetIdle(v) }
 func SetTrapHeal(v bool)  { hydra.SetTrapHeal(v) }
 

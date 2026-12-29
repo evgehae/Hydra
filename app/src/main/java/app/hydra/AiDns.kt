@@ -252,6 +252,8 @@ object AiDns {
         }
     }
 
+    private val EXACT_ONLY = setOf("claude", "chatgpt")
+
     val services = listOf(
         Service("chatgpt", "ChatGPT", "chatgpt.com", listOf(
             "chatgpt.com", "www.chatgpt.com", "chat.openai.com", "api.openai.com", "ab.chatgpt.com",
@@ -1186,7 +1188,9 @@ object AiDns {
                 val main = map[svc.probeDomain] ?: map.values.firstOrNull() ?: continue
                 val mine = ArrayList<String>()
                 map.forEach { (d, ips) -> mine.add("$d=${ips.joinToString(",")}") }
-                for (root in svc.roots) mine.add("*.$root=${(map[root] ?: main).joinToString(",")}")
+                // патч 156: для Claude и ChatGPT — только перечисленные имена. Правило «*.домен» уводило на прокси и те
+                // поддомены, которые он не обслуживает (голосовой режим не подключался).
+                if (svc.id !in EXACT_ONLY) for (root in svc.roots) mine.add("*.$root=${(map[root] ?: main).joinToString(",")}")
                 lines.addAll(mine)
                 linesBySvc[svc.id] = mine
                 provIds[svc.id] = pr.providerId
@@ -1837,7 +1841,7 @@ object AiDns {
     @Volatile private var autoCtx: Context? = null
     @Volatile private var deadStreak = 0
 
-    private const val DATA_VER = 15
+    private const val DATA_VER = 16
 
     /**
      * Один раз после обновления: старые результаты проверки и карта адресов были построены по прежним (ошибочным для Supercell)

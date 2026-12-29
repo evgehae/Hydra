@@ -140,6 +140,9 @@ func dnsOverrideReply(pkt []byte) []byte {
 	if m != nil {
 		ips = m.lookup(name)
 	}
+	if ips == nil {
+		noteAIName(name)
+	}
 	if ips == nil && blocked(name) { // патч 147: реклама и трекеры получают пустой адрес; подмена ИИ главнее
 		ips = []net.IP{net.IPv4zero.To4()}
 	}
