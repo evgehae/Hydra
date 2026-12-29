@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	hydra "hydra/core"
 
@@ -30,6 +31,9 @@ var page []byte
 
 //go:embed theme.js
 var themeJS []byte
+
+//go:embed layout.js
+var layoutJS []byte
 
 type settings struct {
 	On     map[string]bool `json:"on"`
@@ -245,6 +249,7 @@ func runUI(hidden bool) (code int) {
 	var moreSeq int // «Настройки» из трея
 	auto := autostartOn()
 	var quit func()
+	var selfURL string
 
 	// обновление, трафик, «Что нового»
 	var upd *update
@@ -413,13 +418,21 @@ func runUI(hidden bool) (code int) {
 		}))
 	}
 	action("/console", showConsole)
+	action("/mini", func(bool) { go openMini(selfURL + "&mini=1") })
 	action("/getconf", func(bool) { _ = exec.Command("rundll32", "url.dll,FileProtocolHandler", "https://awgconfig.com").Start() })
 	mux.HandleFunc("/theme.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(themeJS)
 	})
-	themePath := filepath.Join(dir, "theme.json")
+	mux.HandleFunc("/layout.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(layoutJS)
+	})
 	mux.HandleFunc("/theme", guard(func(w http.ResponseWriter, r *http.Request) {
+		themePath := filepath.Join(dir, "theme.json")
+		if r.URL.Query().Get("name") == "widgets" {
+			themePath = filepath.Join(dir, "widgets.json")
+		}
 		if r.Method == http.MethodPost {
 			var m map[string]string
 			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&m) == nil {
@@ -517,6 +530,7 @@ func runUI(hidden bool) (code int) {
 		return 2
 	}
 	url := "http://" + ln.Addr().String() + "/?k=" + key
+	selfURL = url
 	go func() { _ = http.Serve(ln, mux) }()
 	os.Stdout.WriteString("\nОкно управления открыто. Если его нет, открой адрес:\n  " + url + "\nЧтобы выйти, закрой это чёрное окно или нажми Ctrl+C.\n\n")
 	_ = os.WriteFile(urlFile(), []byte(url), 0o600)
@@ -567,7 +581,12 @@ func runUI(hidden bool) (code int) {
 		if on {
 			power = trayItem{"Выключить", stopNow}
 		}
-		return []trayItem{{"Открыть", show}, power, {"Настройки", func() {
+		next := trayItem{"Сменить конфиг", func() {
+			if r, err := http.Post(strings.Replace(url, "/?", "/next?", 1), "text/plain", nil); err == nil {
+				r.Body.Close()
+			}
+		}}
+		return []trayItem{{"Открыть", show}, power, next, {"Мини-окно", func() { openMini(url + "&mini=1") }}, {"Настройки", func() {
 			if focusWindow() { // окно уже открыто: переключаем его
 				mu.Lock()
 				moreSeq++
@@ -648,14 +667,32 @@ func runUI(hidden bool) (code int) {
 
 // openWindow открывает управление отдельным окном (режим приложения Edge, есть в Windows 10/11);
 // если Edge не найден — обычной вкладкой браузера.
-func openWindow(url string) {
+func openWindow(url string) { openApp(url, "1000,820") }
+
+func openApp(url, size string) {
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
 		edge := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
-		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size=1000,820").Start() == nil {
+		if _, err := os.Stat(edge); err == nil && exec.Command(edge, "--app="+url, "--window-size="+size).Start() == nil {
 			return
 		}
 	}
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+}
+
+// openMini — маленькое окно поверх всех окон (виджет на рабочем столе).
+func openMini(url string) {
+	title := u16("WARP Мини") // держим указатель, чтобы строку не убрал сборщик мусора
+	if h, _, _ := pFindWindow.Call(0, uintptr(unsafe.Pointer(title))); h == 0 {
+		openApp(url, "300,420")
+	}
+	for i := 0; i < 30; i++ {
+		if h, _, _ := pFindWindow.Call(0, uintptr(unsafe.Pointer(title))); h != 0 {
+			_, _, _ = pSetWindowPos.Call(h, ^uintptr(0), 60, 60, 320, 440, 0x40) // поверх всех
+			_, _, _ = pSetForeground.Call(h)
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 }
 
 func kb(n uint64) string {

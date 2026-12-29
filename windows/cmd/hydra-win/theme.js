@@ -26,7 +26,7 @@ const SETS={'🎄 Новый год':{bg:'blue',fx:'snow',title:'snow',knob:'sno
 '⚙️ Стимпанк':{bg:'steam',title:'gold',pets:'dragon',accent:'#c9933a'},
 '↩ Как было':{}};
 let T={...BASE};
-const $=id=>document.getElementById(id),k=location.search;
+const $=id=>document.getElementById(id),k=location.search.replace('&mini=1','');
 const css=document.createElement('style');document.head.appendChild(css);
 document.body.insertAdjacentHTML('afterbegin','<canvas id="cv" style="position:fixed;inset:0;pointer-events:none;z-index:0"></canvas><div id="gar" style="position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-around;pointer-events:none;z-index:1"></div>');
 for(const id of['home','more']){$(id).style.position='relative';$(id).style.zIndex=1}

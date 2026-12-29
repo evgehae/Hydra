@@ -25,6 +25,7 @@ var (
 	pDestroyMenu      = user32.NewProc("DestroyMenu")
 	pGetCursorPos     = user32.NewProc("GetCursorPos")
 	pSetForeground    = user32.NewProc("SetForegroundWindow")
+	pSetWindowPos     = user32.NewProc("SetWindowPos")
 	pRegisterMessage  = user32.NewProc("RegisterWindowMessageW")
 	pMessageFilter    = user32.NewProc("ChangeWindowMessageFilterEx")
 	pFindWindow       = user32.NewProc("FindWindowW")

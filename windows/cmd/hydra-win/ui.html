@@ -50,7 +50,7 @@ const G=[["Режим",[["all","Весь интернет","Все програ�
 ["Приложения (опытное)",[["app:chrome.exe","Chrome"],["app:msedge.exe","Edge"],["app:firefox.exe","Firefox"],["app:browser.exe","Яндекс Браузер"],["app:Telegram.exe","Telegram Desktop"],["app:Discord.exe","Discord"]]],
 ["DNS и обход ИИ",[["ai_ChatGPT","ChatGPT"],["ai_Claude","Claude"],["ai_Gemini","Gemini"],["ai_Grok","Grok"]]],
 ["Подключение",[["masque","MASQUE"],["wireguard","WireGuard"],["speed","Замерять скорость","При подключении и раз в 5 минут, до 5 МБ за раз"],["special","Особые подключения","Пул из 8 аккаунтов WARP (WireGuard) или свой конфиг; мёртвые заменяются"],["ru_direct","Российские сайты напрямую","Госуслуги, банки, маркетплейсы: в режиме «весь интернет»"],["adblock","Блокировать рекламу и трекеры","Список HaGeZi Light по DNS"],["quic","Блокировать QUIC","Если YouTube заикается"],["check","Автолечение туннеля","Если сервисы не отвечают, Гидра меняет вход"]]]];
-const $=id=>document.getElementById(id),k=location.search;let loaded=false,hold=0;
+const $=id=>document.getElementById(id),k=location.search.replace('&mini=1','');let loaded=false,hold=0;
 for(const[h,l]of G){$('c').insertAdjacentHTML('beforeend','<h3>'+h+'</h3>');for(const[id,t,d]of l)$('c').insertAdjacentHTML('beforeend','<label><span>'+t+(d?'<small>'+d+'</small>':'')+'</span><input type="checkbox" data-id="'+id+'"></label>')}
 const boxes=()=>document.querySelectorAll('[data-id]');
 function post(p,b,q){return fetch('/'+p+k+(q||''),{method:'POST',body:b})}
@@ -92,3 +92,4 @@ $('rep').textContent='Отчёт: '+s.report}catch(e){$('title').textContent='П
 poll();
 </script>
 <script src="/theme.js"></script>
+<script src="/layout.js"></script>
