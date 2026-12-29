@@ -603,6 +603,9 @@ fun AdvancedScreen(
             value = langOpts.firstOrNull { it.first == lang }?.second, onClick = { dlg = "lang" })
         SettingRow(stringResource(R.string.conn_reset_keys), onClick = { dlg = "keys" })
         SettingRow(stringResource(R.string.conn_reset_all), onClick = { dlg = "all" })
+        var news by remember { mutableStateOf(false) }
+        SettingRow("Что нового", onClick = { news = true })
+        if (news) InfoDialog("news") { news = false }
         SettingRow(
             "Проверить обновления",
             value = if (updateCheckBusy) "…" else updateCheckMsg.ifEmpty { "сейчас" },

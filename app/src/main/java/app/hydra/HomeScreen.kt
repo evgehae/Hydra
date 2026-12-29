@@ -173,20 +173,16 @@ fun HomeScreen(
                         onClick = { menu = false; onAdvanced() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Трафик") },
-                        onClick = { menu = false; info = "traffic" }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Что нового") },
-                        onClick = { menu = false; info = "news" }
+                        text = { Text(stringResource(R.string.menu_diag)) },
+                        onClick = { menu = false; onDiag() }
                     )
                     DropdownMenuItem(
                         text = { Text("Оформление") },
                         onClick = { menu = false; onLook() }
                     )
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.menu_diag)) },
-                        onClick = { menu = false; onDiag() }
+                        text = { Text("Трафик") },
+                        onClick = { menu = false; info = "traffic" }
                     )
                 }
             }

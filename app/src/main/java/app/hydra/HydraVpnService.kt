@@ -974,6 +974,7 @@ private fun effectiveProtocol(): String {
     @Volatile private var lastNetEventAt: Long = 0L
     @Volatile private var lastTgHealAt: Long = 0L
     @Volatile private var noNetSince: Long = 0L
+    private var noNetTries = 0
     @Volatile private var lastHealReason: String = ""
     private var healedNetType: String = ""
     private var netHealRunnable: Runnable? = null
@@ -1067,7 +1068,7 @@ private fun effectiveProtocol(): String {
     private fun watchSlotConnect(prefs: Prefs, raw: String) {
         if (!prefs.specialWarpMode || WarpPoolManager.appliedSlot.isEmpty()) { connFailSince = 0L; return }
         val bad = raw.startsWith("failed") || raw.startsWith("reconnecting") || raw.startsWith("connecting")
-        if (!bad) { connFailSince = 0L; noNetSince = 0L; return }
+        if (!bad) { connFailSince = 0L; noNetSince = 0L; noNetTries = 0; return }
         // Патч 49: «все адреса ведут в запрещённый дата-центр» — вина не слота, его не наказываем (иначе слоты удалялись бы пачками)
         val msg = raw.split("|").getOrElse(4) { "" }
         if (msg.contains("дата-центр") || msg.startsWith("🔄") || msg.startsWith("⛔")) { connFailSince = 0L; return }
@@ -1082,13 +1083,20 @@ private fun effectiveProtocol(): String {
             // патч 143: ядро само проверяет сеть запросами — слот тут ни при чём, не наказываем (28.12: 25 ложных за ночь).
             // Если «нет интернета» держится 15 мин при проверенной Android сети — один перезапуск без штрафа слоту.
             connFailSince = 0L
-            if (now - noNetSince >= 15 * 60_000L && anyUnderlyingValidated()) {
+            // патч 153: во сне телефона сеть фону закрыта и перезапуск не помогает (29.12: каждые 15 минут всю ночь).
+            // Только при включённом экране, и с каждой неудачей пауза вдвое длиннее, до двух часов.
+            val wait = (15 * 60_000L) shl noNetTries.coerceAtMost(3)
+            if (!screenOff && now - noNetSince >= wait && anyUnderlyingValidated()) {
                 noNetSince = now
-                jlog("ядро 15 мин не видит интернет при рабочей сети — перезапускаю туннель")
+                noNetTries++
+                jlog("ядро ${wait / 60_000} мин не видит интернет при рабочей сети — перезапускаю туннель")
                 handler.post { performHeal("full", manual = false, reason = "ядро не видит интернет") }
             }
             return
-        } else noNetSince = 0L
+        } else {
+            noNetSince = 0L
+            noNetTries = 0
+        }
         if (!anyUnderlyingValidated() || now - lastNetEventAt < 60_000L) { connFailSince = 0L; return }
         if (connFailSince == 0L) { connFailSince = now; return }
         if (now - connFailSince > 150_000L && now - lastSlotSwitchAt > 180_000L) {
