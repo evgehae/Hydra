@@ -329,6 +329,14 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 			go watchApps(ctx, rep, apps, skip, os.Getpid())
 		}
 	}
+	hydra.SetBlockQUIC(set.On["quic"])
+	hydra.SetBlockList("")
+	if set.On["adblock"] {
+		go func() {
+			rep.say("Блокировка рекламы: %d доменов", loadAdList(dir))
+			_ = command("ipconfig", "/flushdns").Run()
+		}()
+	}
 	if len(ai) > 0 {
 		go func() {
 			keepAI(ctx, rep, ai, allow, func(text string) {

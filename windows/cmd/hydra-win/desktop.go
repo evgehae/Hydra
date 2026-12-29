@@ -98,7 +98,12 @@ func install(exe string) (bool, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(target, b, 0o755); err != nil {
+	err = os.WriteFile(target, b, 0o755)
+	for i := 0; i < 20 && err != nil; i++ { // старая копия ещё закрывается
+		time.Sleep(time.Second)
+		err = os.WriteFile(target, b, 0o755)
+	}
+	if err != nil {
 		return false, err
 	}
 	if err := ensureDLL(dir); err != nil {
@@ -106,7 +111,17 @@ func install(exe string) (bool, error) {
 	}
 	_ = powershell("$w=New-Object -ComObject WScript.Shell; foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){$l=$w.CreateShortcut((Join-Path $d '" + appName + ".lnk')); $l.TargetPath=" + psq(target) + "; $l.WorkingDirectory=" + psq(dir) + "; $l.Save()}")
 	register(target)
-	return true, exec.Command(target, "up").Start()
+	return true, exec.Command(target, append([]string{"up"}, connectArg()...)...).Start()
+}
+
+// connectArg передаёт установленной копии просьбу сразу подключиться (после обновления).
+func connectArg() []string {
+	for _, a := range os.Args[1:] {
+		if a == "--connect" {
+			return []string{a}
+		}
+	}
+	return nil
 }
 
 func autostartOn() bool { return command("schtasks", "/query", "/tn", appName).Run() == nil }

@@ -125,7 +125,7 @@ func runUI(hidden bool) (code int) {
 		}
 		picked := strings.TrimSpace(n.Custom) != ""
 		for k, v := range fix {
-			if v && k != "masque" && k != "wireguard" && k != "check" && k != "speed" && k != "special" && k != "ru_direct" {
+			if v && k != "masque" && k != "wireguard" && k != "check" && k != "speed" && k != "special" && k != "ru_direct" && k != "adblock" && k != "quic" {
 				picked = true
 			}
 		}
@@ -246,6 +246,52 @@ func runUI(hidden bool) (code int) {
 	auto := autostartOn()
 	var quit func()
 
+	// обновление, трафик, «Что нового»
+	var upd *update
+	updState := ""
+	look := func() {
+		u, err := checkUpdate()
+		mu.Lock()
+		fresh := u != nil && (upd == nil || upd.Build != u.Build)
+		upd = u
+		switch {
+		case err != nil:
+			updState = "Не удалось проверить: " + err.Error()
+		case u == nil:
+			updState = "У тебя последняя версия"
+		default:
+			updState = ""
+		}
+		mu.Unlock()
+		if fresh {
+			notify(appName, "Вышло обновление. Открой программу, чтобы установить.")
+		}
+	}
+	go func() {
+		time.Sleep(20 * time.Second)
+		for {
+			look()
+			time.Sleep(6 * time.Hour)
+		}
+	}()
+	tr := loadTraffic(dir)
+	go func() {
+		for i := 1; ; i++ {
+			time.Sleep(5 * time.Second)
+			mu.Lock()
+			if cur != nil && !busy {
+				tr.add(cur.engine.Traffic())
+			}
+			if i%12 == 0 {
+				tr.save(dir)
+			}
+			mu.Unlock()
+		}
+	}()
+	seenPath := filepath.Join(dir, "seen.txt")
+	seen, _ := os.ReadFile(seenPath)
+	news := string(seen) != version
+
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return 2
@@ -308,6 +354,15 @@ func runUI(hidden bool) (code int) {
 		}
 		info["ai"] = ai
 		info["error"] = lastErr
+		info["build"] = version + " (сборка " + build + ")"
+		info["update"], info["updstate"] = 0, updState
+		if upd != nil {
+			info["update"] = upd.Build
+		}
+		info["traffic"] = tr.text()
+		if news {
+			info["news"] = whatsNew
+		}
 		info["more"] = moreSeq
 		info["auto"], info["console"] = auto, consoleShown
 		mu.Unlock()
@@ -392,6 +447,47 @@ func runUI(hidden bool) (code int) {
 	})
 	action("/reports", func(bool) { _ = exec.Command("explorer", reports).Start() })
 	action("/quit", func(bool) { go quit() })
+	action("/check", func(bool) {
+		mu.Lock()
+		updState = "Проверяю…"
+		mu.Unlock()
+		go look()
+	})
+	action("/update", func(bool) {
+		mu.Lock()
+		u, on := upd, cur != nil
+		if u != nil {
+			updState = "Скачиваю обновление…"
+		}
+		mu.Unlock()
+		if u == nil {
+			return
+		}
+		go func() {
+			if err := applyUpdate(u, on); err != nil {
+				mu.Lock()
+				updState = "Не получилось обновить: " + err.Error()
+				mu.Unlock()
+				rep.say("Обновление: %v", err)
+			}
+		}()
+	})
+	action("/seen", func(bool) {
+		mu.Lock()
+		news = false
+		mu.Unlock()
+		_ = os.WriteFile(seenPath, []byte(version), 0o644)
+	})
+	action("/fix", func(bool) { // забыть неудачный опыт и подключиться заново
+		_ = os.Remove(filepath.Join(dir, "memory.json"))
+		_ = command("ipconfig", "/flushdns").Run()
+		mu.Lock()
+		n := set
+		n.avoid = map[string]bool{}
+		mu.Unlock()
+		rep.say("%s  «Почини всё»", time.Now().Format("15:04:05"))
+		start(n)
+	})
 	mux.HandleFunc("/icon.png", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(iconPNG)
@@ -407,6 +503,9 @@ func runUI(hidden bool) (code int) {
 			time.Sleep(time.Second)
 		}
 		stopNow()
+		mu.Lock()
+		tr.save(dir)
+		mu.Unlock()
 		trayRemove()
 		_ = os.Remove(urlFile())
 		os.Exit(0)
@@ -442,6 +541,12 @@ func runUI(hidden bool) (code int) {
 		}()
 	} else {
 		openWindow(url)
+	}
+	if len(connectArg()) > 0 {
+		mu.Lock()
+		n := set
+		mu.Unlock()
+		start(n)
 	}
 
 	show := func() {

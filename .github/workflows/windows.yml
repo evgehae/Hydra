@@ -10,7 +10,7 @@ concurrency:
   group: build-windows-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write # выпуск обновления для программы
 jobs:
   win:
     runs-on: ubuntu-latest
@@ -58,10 +58,25 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           mkdir -p dist
-          go build -tags usque -trimpath -ldflags "-s -w -H windowsgui" -o dist/hydra-win.exe ./windows/cmd/hydra-win
+          go build -tags usque -trimpath -ldflags "-s -w -H windowsgui -X main.build=${{ github.run_number }}" -o dist/hydra-win.exe ./windows/cmd/hydra-win
           cp windows/README.txt dist/ПРОЧТИ-МЕНЯ.txt
           cp /tmp/wintun-LICENSE.txt dist/
           ls -la dist
+          echo "SHA=$(sha256sum dist/hydra-win.exe | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Выпустить обновление для программы
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-latest
+          name: WARP Claude для Windows, сборка ${{ github.run_number }}
+          prerelease: true   # обязательно: иначе сломается обновление Android (оно берёт releases/latest)
+          make_latest: 'false'
+          files: dist/hydra-win.exe
+          body: |
+            Версия для Windows. Скачай hydra-win.exe и запусти; дальше программа обновляется сама.
+            build=${{ github.run_number }}
+            sha256=${{ env.SHA }}
 
       - uses: actions/upload-artifact@v4
         with:
