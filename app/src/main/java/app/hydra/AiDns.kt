@@ -255,7 +255,8 @@ object AiDns {
     val services = listOf(
         Service("chatgpt", "ChatGPT", "chatgpt.com", listOf(
             "chatgpt.com", "www.chatgpt.com", "chat.openai.com", "api.openai.com", "ab.chatgpt.com",
-            "cdn.oaistatic.com", "auth.openai.com", "files.oaiusercontent.com", "sentinel.openai.com"
+            "cdn.oaistatic.com", "auth.openai.com", "files.oaiusercontent.com", "sentinel.openai.com",
+            "ws.chatgpt.com", "android.chat.openai.com", "ios.chat.openai.com", "persistent.oaistatic.com", "auth0.openai.com", "cdn.openai.com"
         ), listOf("chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com")),
         Service("claude", "Claude", "claude.ai", listOf(
             "claude.ai", "www.claude.ai", "api.claude.ai", "api.anthropic.com", "console.anthropic.com", "statsig.anthropic.com",

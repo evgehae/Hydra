@@ -103,6 +103,61 @@
                 android:resource="@xml/widget_info" />
         </receiver>
         <receiver
+            android:name=".WidgetPower"
+            android:exported="true"
+            android:label="WARP: круглая кнопка">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_power" />
+        </receiver>
+        <receiver
+            android:name=".WidgetStatus"
+            android:exported="true"
+            android:label="WARP: статус">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_status" />
+        </receiver>
+        <receiver
+            android:name=".WidgetPanel"
+            android:exported="true"
+            android:label="WARP: пульт">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_panel" />
+        </receiver>
+        <receiver
+            android:name=".WidgetTraffic"
+            android:exported="true"
+            android:label="WARP: трафик">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_traffic" />
+        </receiver>
+        <receiver
+            android:name=".WidgetEyes"
+            android:exported="true"
+            android:label="WARP: глаза">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_eyes" />
+        </receiver>
+        <receiver
             android:name=".WatchdogReceiver"
             android:enabled="true"
             android:exported="false" />

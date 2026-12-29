@@ -1,15 +1,7 @@
 package app.hydra
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.TrafficStats
-import android.net.VpnService
-import android.os.Build
-import android.widget.RemoteViews
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +64,23 @@ object TrafficLog {
         p.edit().putLong("last_rx", rx).putLong("last_tx", tx).putString("days", days.toString()).apply()
     }
 
-    private fun size(b: Long): String = when {
+    /** Сегодня и за 7 дней, байты. */
+    fun totals(ctx: Context): Pair<Long, Long> {
+        val days = JSONObject(sp(ctx).getString("days", "{}") ?: "{}")
+        val c = Calendar.getInstance()
+        var today = 0L
+        var week = 0L
+        for (i in 0 until 7) {
+            val o = days.optJSONObject(day(c))
+            val v = if (o == null) 0L else o.optLong("rx") + o.optLong("tx")
+            if (i == 0) today = v
+            week += v
+            c.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return today to week
+    }
+
+    fun size(b: Long): String = when {
         b >= 1L shl 30 -> "%.2f ГБ".format(b / 1073741824.0)
         b >= 1L shl 20 -> "%.1f МБ".format(b / 1048576.0)
         else -> "${b / 1024} КБ"
@@ -106,64 +114,6 @@ object TrafficLog {
         }
         sb.append("\nСчитается с установки этой версии.")
         return sb.toString()
-    }
-}
-
-/** Патч 149: виджет на рабочий стол — включить и выключить одним касанием. */
-class WarpWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        update(context)
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action != TOGGLE) return
-        try {
-            if (VpnService.prepare(context) != null) {
-                // разрешения на VPN ещё нет: его даёт только окно приложения
-                context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return
-            }
-            val prefs = Prefs(context)
-            val want = !prefs.wantConnected
-            prefs.wantConnected = want
-            val s = Intent(context, HydraVpnService::class.java).apply {
-                action = if (want) HydraVpnService.ACTION_START else HydraVpnService.ACTION_STOP
-                putExtra("src", "виджет")
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(s) else context.startService(s)
-            update(context)
-        } catch (_: Throwable) {
-        }
-    }
-
-    companion object {
-        const val TOGGLE = "app.hydra.widget.TOGGLE"
-
-        fun update(ctx: Context) {
-            val manager = AppWidgetManager.getInstance(ctx) ?: return
-            val ids = manager.getAppWidgetIds(ComponentName(ctx, WarpWidget::class.java))
-            if (ids.isEmpty()) return
-            val prefs = Prefs(ctx)
-            val up = prefs.lastVpnState == "up" || prefs.lastVpnState == "connected"
-            val views = RemoteViews(ctx.packageName, R.layout.widget)
-            val text = when {
-                !prefs.wantConnected -> "ВЫКЛ"
-                up -> "ВКЛ" + if (prefs.lastColo.isNotEmpty()) " · ${prefs.lastColo}" else ""
-                else -> "…"
-            }
-            views.setTextViewText(R.id.widget_state, text)
-            views.setInt(
-                R.id.widget_root, "setBackgroundColor",
-                if (!prefs.wantConnected) 0xE0303030.toInt() else if (up) 0xE01F8A4C.toInt() else 0xE0C98A12.toInt(),
-            )
-            val click = PendingIntent.getBroadcast(
-                ctx, 0, Intent(ctx, WarpWidget::class.java).setAction(TOGGLE),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, click)
-            manager.updateAppWidget(ids, views)
-        }
     }
 }
 

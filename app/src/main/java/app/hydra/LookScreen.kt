@@ -137,6 +137,8 @@ fun LookScreen(onBack: () -> Unit) {
             }
         }
 
+        WidgetSettings()
+
         SectionLabel("Что показывать на главном")
         Look.blocks.forEach { (code, name) ->
             SettingSwitchRow(name, checked = Look.shows(code), onChange = { on ->

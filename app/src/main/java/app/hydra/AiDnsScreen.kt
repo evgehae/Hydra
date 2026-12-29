@@ -324,7 +324,7 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
         ) { Text("Добавить") }
 
         SectionTitle("Мои сервисы", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp))
-        NoteText("✔ обход ок — адрес отвечает и страница открывается. Крутилка — идёт проверка или обновление, подожди. " +
+        NoteText("Приложение пишет ошибку, а стоит ✔? Нажми «Сменить»: проверяется только сайт, не приложение и не голос. ✔ обход ок — адрес отвечает и страница открывается. Крутилка — идёт проверка или обновление, подожди. " +
             "✘ — сервис не открывается: нажми «Сменить», Гидра возьмёт другой сервер без перезапуска VPN. " +
             "Важно: ✔ не гарантирует, что приложение пустит по стране (например, Gemini может проверять и аккаунт).")
         val srvInfo = tick.let { AiDns.mappingText(ctx) }
@@ -345,8 +345,12 @@ fun AiDnsScreen(prefs: Prefs, vpn: VpnController, onBack: () -> Unit) {
                 }
                 if (sOn && on) {
                     when (st.level) {
-                        0 -> Text("✔", color = Color(0xFF43A047), style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 18.dp))
+                        // патч 155: ✔ проверяет только сайт, поэтому сервер можно сменить и при зелёной галочке
+                        0 -> TextButton(
+                            onClick = { AiDns.reportBroken(ctx, svc.id) { m -> status = m; tick++ } },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF43A047)),
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) { Text("✔ Сменить") }
                         1 -> CircularProgressIndicator(strokeWidth = 2.dp,
                             modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 18.dp).size(22.dp))
                         else -> TextButton(
