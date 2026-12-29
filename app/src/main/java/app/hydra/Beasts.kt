@@ -20,10 +20,13 @@ import kotlin.math.sin
 private fun fr(x: Float) = x - floor(x)
 private fun rn(i: Int, k: Int) = fr(sin(i * 12.9898f + k * 78.233f) * 43758.547f)
 
-private fun DrawScope.poly(color: Color, vararg p: Offset) {
+// Offset — value-класс, vararg из него Kotlin запрещает: до семи точек перечислены явно
+private fun DrawScope.poly(color: Color, a: Offset, b: Offset, c: Offset, d: Offset? = null, e: Offset? = null, f: Offset? = null, g: Offset? = null) {
     val path = Path()
-    path.moveTo(p[0].x, p[0].y)
-    for (i in 1 until p.size) path.lineTo(p[i].x, p[i].y)
+    path.moveTo(a.x, a.y)
+    path.lineTo(b.x, b.y)
+    path.lineTo(c.x, c.y)
+    for (p in listOfNotNull(d, e, f, g)) path.lineTo(p.x, p.y)
     path.close()
     drawPath(path, color)
 }
