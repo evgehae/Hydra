@@ -734,7 +734,7 @@ class HydraVpnService : VpnService() {
 
         // подсети, которые идут напрямую, мимо VPN (Android 13+)
         if (Build.VERSION.SDK_INT >= 33) {
-            for (r in prefs.excludedRoutes.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }) {
+            for (r in (prefs.excludedRoutes.split(',', ';', ' ', '\n') + VoiceDirect.list(this)).map { it.trim() }.filter { it.isNotEmpty() }) {
                 try {
                     val parts = r.split("/")
                     if (!parts[0].matches(Regex("[0-9a-fA-F:.]+"))) continue
@@ -787,7 +787,7 @@ class HydraVpnService : VpnService() {
         // Патч 54: если DNS / split / маршруты / IPv6 изменились — пересоздаём TUN (раньше старый интерфейс переиспользовался)
         val sig = listOf(prefs.splitOnlySelected, prefs.splitApps.sorted().joinToString(","), prefs.excludedRoutes,
             prefs.customDnsOn, prefs.customDns, prefs.ipv6, Ext.wantV6(this), v6.isNotEmpty(),
-            (try { AiDns.proxyRoutes(this).sorted().joinToString(",") } catch (_: Throwable) { "" }), ru.joinToString(",")).joinToString("|") // Патч 55: + маршруты ИИ, без «плавающего» числа DNS
+            (try { AiDns.proxyRoutes(this).sorted().joinToString(",") } catch (_: Throwable) { "" }), ru.joinToString(","), VoiceDirect.list(this).joinToString(",")).joinToString("|") // Патч 55: + маршруты ИИ, без «плавающего» числа DNS
         if (tunPfd != null && sig != tunSig) {
             jlog("служба: настройки TUN изменились — пересоздаю интерфейс")
             closeTun()
@@ -824,7 +824,7 @@ class HydraVpnService : VpnService() {
             val splitOnly = prefs.splitOnlySelected
             val exApps = (prefs.splitApps.toList() + ru + PORTAL_APPS).distinct()
             val exDsts = (prefs.excludedRoutes.split(',', ';', ' ', '\n').map { it.trim() } +
-                (try { AiDns.proxyRoutes(this) } catch (_: Throwable) { emptyList() }))
+                (try { AiDns.proxyRoutes(this) } catch (_: Throwable) { emptyList() }) + VoiceDirect.list(this))
                 .filter { it.matches(Regex("[0-9a-fA-F:./]+")) }.distinct()
             Thread {
                 try {
@@ -1205,6 +1205,11 @@ private fun effectiveProtocol(): String {
         if (trapSeen >= 0L && traps > trapSeen) android.os.Handler(mainLooper).postDelayed(
             { ReportSender.send(applicationContext, "ловушка") }, 120_000L)
         trapSeen = traps
+        // патч 157: голосовой сервер молчит через туннель — пускаем его напрямую
+        if (VoiceDirect.learn(this)) {
+            jlog("🎙 голосовой сервер не отвечает через туннель — пускаю напрямую. Повтори звонок")
+            performHeal("full", manual = false, reason = "голос напрямую")
+        }
         if (now - proxyCheckAt > (if (screenOff) 300_000L else 60_000L) && !proxyChecking) { proxyCheckAt = now; checkDirectProxies() }
         if (bh > bhSeen) {
             bhSeen = bh

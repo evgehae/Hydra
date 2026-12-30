@@ -167,6 +167,8 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     sb.append("selected apps: ").append(prefs.splitApps.sorted().joinToString(", ").ifEmpty { "—" }.take(400)).append('\n')
     val direct = try { mobile.Mobile.aiNames() } catch (_: Throwable) { "" }
     if (direct.isNotEmpty()) sb.append("имена ИИ мимо прокси (обычным путём): ").append(direct).append('\n')
+    val voice = VoiceDirect.list(ctx)
+    if (voice.isNotEmpty()) sb.append("голосовые серверы напрямую: ").append(voice.joinToString(", ")).append('\n')
     sb.append("обход ИИ: ").append(if (prefs.aiDnsEnabled) "вкл, карта: " + AiDns.mappingText(ctx) + ", автопоиск=" + AiDns.autoOn(ctx) + ", статус: " + AiDns.lastHealth.text else "выкл").append('\n')
     AiDns.snapshotText(ctx).let { snap -> if (snap.isNotBlank()) sb.append("--- DNS-снимок (кто что отвечает) ---\n").append(snap.lines().take(16).joinToString("\n")).append('\n') }
     val jr = try { mobile.Mobile.getJournalFull(4000) } catch (t: Throwable) { try { mobile.Mobile.getJournal(1500) } catch (t2: Throwable) { "" } }

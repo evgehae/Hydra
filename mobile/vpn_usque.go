@@ -321,6 +321,7 @@ func TrapSummary() string { return hydra.TrapSummary() }
 func TrapNote(msg string) { hydra.TrapNote(msg) }
 func SetBlockList(text string) int { return hydra.SetBlockList(text) }
 func AINames() string          { return hydra.AINames() }
+func DeadVoiceIPs() string     { return hydra.DeadVoiceIPs() }
 func SetIdle(v bool)      { hydra.SetIdle(v) }
 func SetTrapHeal(v bool)  { hydra.SetTrapHeal(v) }
 
