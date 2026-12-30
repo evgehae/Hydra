@@ -11,12 +11,11 @@ object VoiceDirect {
     private const val MAX = 24
     private fun sp(ctx: Context) = ctx.getSharedPreferences("voice_direct", Context.MODE_PRIVATE)
 
-    fun list(ctx: Context): List<String> =
-        (sp(ctx).getString("ips", "") ?: "").split(',').filter { it.isNotEmpty() }
+    fun list(ctx: Context): List<String> = emptyList()
 
     /** true, если появился новый адрес и туннель надо пересобрать. */
     fun learn(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return false
+        return false
         val dead = try { mobile.Mobile.deadVoiceIPs() } catch (_: Throwable) { "" }
         if (dead.isEmpty()) return false
         val have = list(ctx)
