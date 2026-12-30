@@ -43,7 +43,9 @@ object AppPreset {
     private val labelGroups = listOf(
         listOf("lucky", "patcher"), listOf("grok"), listOf("magisk"), listOf("lsposed"), listOf("xnxx"),
         listOf("smarttube"), listOf("youtube"), listOf("ottplay"), listOf("instagram"),
-        listOf("tiktok"), listOf("termux")
+        listOf("tiktok"), listOf("termux"),
+        // патч 158: сторонние клиенты 4PDA — без туннеля закрытые темы «удалены или перенесены»
+        listOf("propda"), listOf("forpda"), listOf("4pda")
     )
 
     private fun installed(ctx: Context, pkg: String): Boolean =
@@ -68,11 +70,24 @@ object AppPreset {
         return res
     }
 
+    /** Браузер по умолчанию и Chrome, если стоят. */
+    private fun browsers(ctx: Context): List<String> {
+        val def = try {
+            val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+            ctx.packageManager.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        } catch (_: Throwable) { null }
+        // "android" — системное окно выбора, а не браузер
+        return (listOfNotNull(def) + "com.android.chrome").distinct()
+            .filter { it != "android" && it != ctx.packageName && installed(ctx, it) }
+    }
+
     /** Добавить в туннель всё из набора, что установлено и ещё не предлагалось. Возвращает добавленные пакеты. */
     fun ensure(ctx: Context): List<String> {
         val prefs = Prefs(ctx)
         val offered = Ext.str(ctx, "preset_done").split(',').filter { it.isNotBlank() }.toMutableSet()
-        val wanted = (packages.filter { installed(ctx, it) } + scan(ctx, labelGroups)).distinct()
+        // патч 158: браузер тоже в туннель — иначе claude.ai и chatgpt.com в нём открываются с российского адреса
+        // («недоступно в регионе»). Предлагается один раз: убрал вручную — не вернётся.
+        val wanted = (packages.filter { installed(ctx, it) } + browsers(ctx) + scan(ctx, labelGroups)).distinct()
         val fresh = wanted.filter { it !in offered }
         if (fresh.isEmpty()) return emptyList()
         val cur = prefs.splitApps
