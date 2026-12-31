@@ -1134,6 +1134,7 @@ private fun effectiveProtocol(): String {
     private var trapSeen = -1L
     private var proxyCheckAt = 0L
     @Volatile private var proxyChecking = false
+    private var proxyHealRuns = 0
     @Volatile private var proxyHealAt = 0L
     private val proxyFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -1152,6 +1153,29 @@ private fun effectiveProtocol(): String {
                 } catch (_: Exception) { false } finally { try { control.close() } catch (_: Exception) {} }
                 if (!online) return@Thread
                 val notes = getSharedPreferences("proxy_notes", MODE_PRIVATE)
+                fun noteOnce(key: String, text: String) {
+                    if (System.currentTimeMillis() - notes.getLong(key, 0L) <= 86_400_000L) return
+                    notes.edit().putLong(key, System.currentTimeMillis()).apply()
+                    mobile.Mobile.trapNote(text)
+                }
+                var alive = 0
+                var dead = 0
+                var healed = false
+                // патч 159: первая замена — сразу; если проблема повторяется, паузы 1, 2, 4, 8 минут
+                fun heal() {
+                    if (healed || !Prefs(applicationContext).autoHeal) return
+                    val wait = 60_000L shl proxyHealRuns.coerceAtMost(3)
+                    if (System.currentTimeMillis() - proxyHealAt <= wait) return
+                    healed = true
+                    proxyHealRuns++
+                    proxyHealAt = System.currentTimeMillis()
+                    AiDns.rebuildNow(applicationContext, force = false) {
+                        jlog("🩺 прокси ИИ заменяю: $it")
+                        if (it.contains("не отвечают") || it.contains("Ни один") || it.startsWith("Ошибка")) {
+                            AiDns.rescue(applicationContext) { m -> jlog("🛟 $m") }
+                        }
+                    }
+                }
                 for (ip in AiDns.proxyRoutes(applicationContext).take(8)) {
                     fun opens(): Boolean {
                         val s = java.net.Socket()
@@ -1165,23 +1189,27 @@ private fun effectiveProtocol(): String {
                     var ok = opens()
                     // патч 142: не ждём следующего круга — перепроверяем сразу и лечим
                     if (!ok) { Thread.sleep(2000); ok = opens() }
-                    val n = if (ok) 0 else (proxyFails[ip] ?: 0) + 2
-                    // два провала подряд; в отчёт не чаще раза в сутки, лечение — каждый раз
-                    if (n >= 2 && System.currentTimeMillis() - notes.getLong(ip, 0L) > 86_400_000L) {
-                        notes.edit().putLong(ip, System.currentTimeMillis()).apply()
-                        mobile.Mobile.trapNote("прямой прокси обхода ИИ не отвечает: $ip:443")
-                    }
-                    proxyFails[ip] = n
-                    // умер прямой прокси — сразу подбираем другой (пауза минута, чтобы не крутиться впустую); туннель не рвём
-                    if (n >= 2 && Prefs(applicationContext).autoHeal && System.currentTimeMillis() - proxyHealAt > 60_000L) {
-                        proxyHealAt = System.currentTimeMillis()
-                        AiDns.rebuildNow(applicationContext, force = false) {
-                            jlog("🩺 прокси ИИ заменяю: $it")
-                            if (it.contains("не отвечают") || it.contains("Ни один") || it.startsWith("Ошибка")) {
-                                AiDns.rescue(applicationContext) { m -> jlog("🛟 $m") }
-                            }
+                    if (ok) {
+                        alive++
+                        proxyFails[ip] = 0
+                        if (dead > 0) heal()
+                    } else {
+                        dead++
+                        proxyFails[ip] = 2
+                        // часть прокси жива — значит, умер именно этот: меняем, не дожидаясь конца круга
+                        if (alive > 0) {
+                            noteOnce(ip, "прямой прокси обхода ИИ не отвечает: $ip:443")
+                            heal()
                         }
                     }
+                }
+                if (dead > 0 && alive == 0) {
+                    // патч 159: не открывается ни один — это сеть режет прокси, менять их по одному бесполезно
+                    // (отчёт 30.12: 39 таких записей за сутки с одного телефона и замены каждую минуту)
+                    noteOnce("all", "в этой сети не открывается ни один прокси обхода ИИ ($dead)")
+                    if (Prefs(applicationContext).autoHeal) AiDns.rescue(applicationContext) { m -> jlog("🛟 $m") }
+                } else if (dead == 0) {
+                    proxyHealRuns = 0
                 }
             } catch (_: Throwable) {
             } finally {
