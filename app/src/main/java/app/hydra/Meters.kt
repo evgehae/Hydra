@@ -85,11 +85,43 @@ fun MetersPanel(rttMs: Int) {
 private fun Gauge(part: Float, value: String, caption: String) {
     val color = Look.accentColor
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(104.dp).onTapOnly { Look.nextGauge() }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(104.dp)) {
                 val w = 8.dp.toPx()
                 val box = Size(size.width - w, size.height - w)
                 val corner = Offset(w / 2, w / 2)
+                val dim = Color(0xFF2C2C2C)
+                val mid = Offset(size.width / 2, size.height / 2)
+                val rad = size.width / 2 - w
+                fun at(deg: Float, r: Float): Offset {
+                    val q = Math.toRadians(deg.toDouble())
+                    return Offset(mid.x + r * cos(q).toFloat(), mid.y + r * sin(q).toFloat())
+                }
+                when (Look.gauge) {
+                    1 -> { // кольцо
+                        drawCircle(dim, rad, mid, style = Stroke(w * 1.5f))
+                        drawArc(color, -90f, 360f * part, false, Offset(w, w), Size(rad * 2, rad * 2), style = Stroke(w * 1.5f, cap = StrokeCap.Round))
+                    }
+                    2 -> for (i in 0 until 27) { // деления
+                        drawLine(if (i < part * 27) color else dim, at(135f + i * 10.4f, rad - w), at(135f + i * 10.4f, rad + w / 2), w / 2, StrokeCap.Round)
+                    }
+                    3 -> for (i in 0 until 16) { // точки
+                        drawCircle(if (i < part * 16) color else dim, w / 2 + i * w / 60, at(135f + i * 18f, rad))
+                    }
+                    4 -> { // двойная дуга
+                        for (k in 0..1) {
+                            val r = rad - k * w * 1.6f
+                            val o = Offset(mid.x - r, mid.y - r)
+                            drawArc(dim, 135f, 270f, false, o, Size(r * 2, r * 2), style = Stroke(w / 2, cap = StrokeCap.Round))
+                            drawArc(color.copy(alpha = 1f - k * 0.4f), 135f, 270f * part, false, o, Size(r * 2, r * 2), style = Stroke(w / 2, cap = StrokeCap.Round))
+                        }
+                    }
+                    5 -> for (i in 0 until 9) { // столбики
+                        val x = w + i * (size.width - 2 * w) / 8
+                        val h = w * 2 + i * w * 0.6f
+                        drawLine(if (i < part * 9) color else dim, Offset(x, size.height * 0.62f), Offset(x, size.height * 0.62f - h), w * 0.7f, StrokeCap.Round)
+                    }
+                    else -> { // стрелка, как было
                 drawArc(Color(0xFF2C2C2C), 135f, 270f, false, corner, box, style = Stroke(w, cap = StrokeCap.Round))
                 drawArc(color, 135f, 270f * part, false, corner, box, style = Stroke(w, cap = StrokeCap.Round))
                 val a = Math.toRadians((135f + 270f * part).toDouble())
@@ -97,6 +129,8 @@ private fun Gauge(part: Float, value: String, caption: String) {
                 val c = Offset(size.width / 2, size.height / 2)
                 drawLine(Color.White, c, Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()), 2.dp.toPx(), StrokeCap.Round)
                 drawCircle(color, 4.dp.toPx(), c)
+                    }
+                }
             }
             Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 50.dp))
         }

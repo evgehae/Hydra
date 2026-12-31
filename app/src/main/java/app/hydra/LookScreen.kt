@@ -106,6 +106,7 @@ fun LookScreen(onBack: () -> Unit) {
         if (all) Look.presets.forEach { (code, name) -> SettingRow(name, onClick = { Look.preset(code) }) }
 
         SectionLabel("Живые темы по времени суток")
+        SettingSwitchRow("Авто", subtitle = "Тема меняется сама: каждый час новый набор", checked = Look.auto, onChange = { Look.setAutoOn(it) })
         SettingSwitchRow("Менять тему самой", subtitle = "Утром, днём, вечером и ночью — свой набор", checked = Look.living, onChange = { Look.setLivingOn(it) })
         if (Look.living) Look.dayParts.forEach { (part, name) ->
             SettingRow(name, value = Look.presets.firstOrNull { it.first == Look.parts[part] }?.second, onClick = { dayPart = part })

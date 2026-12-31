@@ -233,7 +233,7 @@ fun FxEyes() {
     val time = animSeconds()
     val center = remember { mutableStateOf(Offset.Zero) }
     Canvas(
-        Modifier.size(width = 190.dp, height = 84.dp).onGloballyPositioned {
+        Modifier.size(width = 190.dp, height = 84.dp).onTapOnly { Look.nextEye() }.onGloballyPositioned {
             center.value = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f)
         }
     ) {
@@ -367,7 +367,7 @@ fun WarpTitle() {
         brush = brush, fontSize = 62.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp,
         fontFamily = Look.family, shadow = glow, textAlign = TextAlign.Center,
     )
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.onTapOnly { Look.nextTitle() }, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             if (jolt) {
                 Text("WARP", color = Color(0xAA00F0FF), fontSize = 62.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp, modifier = Modifier.offset(x = (-5).dp))

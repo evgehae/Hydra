@@ -188,7 +188,7 @@ fun HydraApp(prefs: Prefs, onLanguageChanged: () -> Unit) {
             label = "nav",
         ) { dest ->
             when (dest) {
-                Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) }, onLook = { go(Dest.Look) })
+                Dest.Home -> HomeScreen(prefs, account, vpn, warpPool, onAdvanced = { go(Dest.Advanced) }, onDiag = { go(Dest.Diag) }, onSpecialWarp = { go(Dest.SpecialWarp) }, onLook = { go(Dest.Look) }, onAiDns = { go(Dest.AiDns) })
                 Dest.SpecialWarp -> SpecialWarpScreen(
                     prefs = prefs,
                     pool = warpPool,

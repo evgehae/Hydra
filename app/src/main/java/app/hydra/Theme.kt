@@ -105,8 +105,8 @@ fun HydraBackground(content: @Composable () -> Unit) {
             }
         }
     ) {
-        androidx.compose.runtime.LaunchedEffect(Look.living, Look.parts) {
-            while (Look.living) {
+        androidx.compose.runtime.LaunchedEffect(Look.living, Look.auto, Look.parts) {
+            while (Look.living || Look.auto) {
                 Look.tick(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
                 kotlinx.coroutines.delay(60_000)
             }

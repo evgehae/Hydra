@@ -72,6 +72,7 @@ fun HomeScreen(
     onDiag: () -> Unit,
     onSpecialWarp: () -> Unit = {},
     onLook: () -> Unit = {},
+    onAiDns: () -> Unit = {},
 ) {
     ReportConsentDialog() // патч 120
     val ctx = LocalContext.current
@@ -155,7 +156,7 @@ fun HomeScreen(
     }
     if (info.isNotEmpty()) InfoDialog(info) { info = "" }
     // патч 138: экран не прокручивается; если не влезает, всё чуть уменьшается целиком
-    Column(Modifier.fillMaxSize().navigationBarsPadding().shrinkToFit().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().secretGestures().shrinkToFit().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                 FxEyes()
@@ -190,7 +191,7 @@ fun HomeScreen(
         Spacer(Modifier.height(16.dp))
 
         if (!Look.toggleLow) {
-            BigToggle(on = up, busy = busy, onClick = onTap)
+            Box(Modifier.onHold { Look.nextToggle() }) { BigToggle(on = up, busy = busy, onClick = onTap) }
             Spacer(Modifier.height(16.dp))
         }
         Text(title, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
@@ -231,7 +232,7 @@ fun HomeScreen(
 
         if (Look.toggleLow) {
             Spacer(Modifier.height(20.dp))
-            BigToggle(on = up, busy = busy, onClick = onTap)
+            Box(Modifier.onHold { Look.nextToggle() }) { BigToggle(on = up, busy = busy, onClick = onTap) }
             Spacer(Modifier.height(8.dp))
         }
 
@@ -462,7 +463,7 @@ fun HomeScreen(
         }
         if (prefs.aiDnsEnabled && Look.shows("ai")) {
             Spacer(Modifier.height(16.dp))
-            AiStatusRow(prefs, vpn.active)
+            Box(Modifier.clickable { onAiDns() }) { AiStatusRow(prefs, vpn.active) }
         }
         if (up && Look.shows("meters")) {
             Spacer(Modifier.height(12.dp))

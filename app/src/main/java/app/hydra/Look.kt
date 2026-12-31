@@ -114,6 +114,29 @@ object Look {
     var colors by mutableStateOf(mapOf<String, Int>())
 
     // палец на экране: за ним следят глаза
+    // патч 160: вид спидометров и режим «Авто»
+    var gauge by mutableStateOf(0)
+    var auto by mutableStateOf(false)
+
+    private fun after(list: List<Choice>, now: String, skip: Set<String> = emptySet()): String {
+        val codes = list.map { it.code }.filter { it !in skip }
+        return codes[(codes.indexOf(now) + 1) % codes.size]
+    }
+
+    fun nextEye() { eye = after(eyes, eye, setOf("none")); save() }
+    fun nextTitle() { title = after(titles, title); save() }
+    fun nextToggle() { toggle = after(toggles, toggle); save() }
+    fun nextBackground() { background = after(backgrounds, background, setOf("custom")); save() }
+    fun nextCreature() { creature = after(creatures, creature); save() }
+    fun nextGauge() { gauge = (gauge + 1) % 6; save() }
+
+    fun setAutoOn(on: Boolean) {
+        auto = on
+        if (on) living = false
+        lastPart = ""
+        save()
+    }
+
     var touch by mutableStateOf(Offset.Zero)
     var touchAt = 0L
 
@@ -136,6 +159,8 @@ object Look {
         val saved = s("order", "").split(',').filter { it in all }.distinct()
         order = saved + all.filter { it !in saved }
         living = p.getBoolean("living", false)
+        auto = p.getBoolean("auto", false)
+        gauge = p.getInt("gauge", 0)
         lastPart = s("last_part", "")
         parts = dayParts.associate { it.first to s("part_" + it.first, parts.getValue(it.first)) }
         val map = HashMap<String, Int>()
@@ -156,6 +181,7 @@ object Look {
         for ((k, v) in colors) e.putInt("c_$k", v)
         e.putBoolean("toggle_low", toggleLow)
         e.putBoolean("living", living).putString("last_part", lastPart)
+        e.putBoolean("auto", auto).putInt("gauge", gauge)
         for ((k, v) in parts) e.putString("part_$k", v)
         e.apply()
     }
@@ -234,6 +260,14 @@ object Look {
 
     /** Живые темы: вызывается раз в минуту; меняет оформление только при смене части суток. */
     fun tick(hour: Int) {
+        if (auto) {
+            // новый набор каждый час, без настройки
+            val key = "auto" + System.currentTimeMillis() / 3_600_000L
+            if (key == lastPart) return
+            lastPart = key
+            preset(presets.map { it.first }.filter { it != "default" && it != "quiet" }.random())
+            return
+        }
         if (!living) return
         val now = when (hour) { in 6..10 -> "morning"; in 11..17 -> "day"; in 18..22 -> "evening"; else -> "night" }
         if (now == lastPart) return
@@ -243,6 +277,7 @@ object Look {
 
     fun setLivingOn(on: Boolean) {
         living = on
+        if (on) auto = false
         lastPart = ""
         save()
     }
