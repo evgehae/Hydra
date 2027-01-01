@@ -2,6 +2,9 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 164 — «Что нового»
+- Файл: app/src/main/assets/whatsnew.txt: записи про 161, 162 и номер у 160. Код не менялся.
+
 ## Патч 162 — мёртвый адрес Supercell и дубль DNS (поверх 161)
 - Файл: app/src/main/java/app/hydra/AiDns.kt. Не компилировался при выпуске.
 - 217.60.179.6 добавлен в DEAD_PACK_IPS: accounts.supercell.com и game-assets резолвятся обычным путём.
