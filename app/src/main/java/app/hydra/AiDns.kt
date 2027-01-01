@@ -133,7 +133,6 @@ object AiDns {
             listOf("95.85.240.254", "138.124.254.134")),
         Provider("bezmezhau", "Bezmezhau", "dns.bezmezhau.com", "https://dns.bezmezhau.com/dns-query",
             listOf("181.215.40.49", "31.58.216.201"), "нестабильный"),
-        Provider("dagami", "Dagami", "dns.dagami.ru", "https://dns.dagami.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("lunemi", "Lunemi", "lunemi.ru", "https://lunemi.ru/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("magicdns", "MagicDNS", "dns.magicdns.ru", "https://dns.magicdns.ru:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
         Provider("magicinfo", "MagicInfo", "api.magicinfo.art", "https://api.magicinfo.art:8443/dns-query", emptyList(), "найден пользователем, проверяется"),
@@ -649,7 +648,7 @@ object AiDns {
     }
 
     /** Адреса из hosts-пакетов, мёртвые на обоих портах (проверка игр 20.12: 9339 ✘ · 443 ✘ с трёх телефонов, МТС, МегаФон, Билайн). */
-    private val DEAD_PACK_IPS = setOf("2.27.118.34")
+    private val DEAD_PACK_IPS = setOf("2.27.118.34", "217.60.179.6")
 
     /** Встроенный hosts-пакет: Supercell + Gemini (рабочие IP GeoHide/сторонние) + 4PDA.
      *  Gemini: robinfrontend-pa → 194.110.174.114 (проверено через туннель 13.12); старые 45.155.204.190 / 37.230.192.51 мертвы и убраны; не трогаем youtube/accounts. */
