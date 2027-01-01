@@ -588,6 +588,12 @@ func (e *Engine) runStrategy(ctx context.Context, nk string, s Strategy) outcome
 	for !up && time.Since(start) < timeout {
 		select {
 		case err := <-errc:
+			if errors.Is(err, ErrRunnerBusy) {
+				// патч 161: все аккаунты WireGuard заняты — это не провал стратегии (как в race.go)
+				Logf("   … %s: аккаунт WireGuard ещё занят, жду", s.ID)
+				sleep(ctx, time.Second)
+				return outcome{reason: "остановка"}
+			}
 			msg := "туннель не поднялся"
 			if err != nil {
 				msg = err.Error()
