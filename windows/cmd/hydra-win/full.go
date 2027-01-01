@@ -129,8 +129,8 @@ var aiServices = []struct {
 	name, main string
 	domains    []string
 }{
-	{"ChatGPT", "chatgpt.com", []string{"chatgpt.com", "www.chatgpt.com", "chat.openai.com", "api.openai.com", "ab.chatgpt.com", "auth.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com", "sentinel.openai.com"}},
-	{"Claude", "claude.ai", []string{"claude.ai", "www.claude.ai", "api.claude.ai", "claude.com", "api.anthropic.com", "console.anthropic.com", "auth.anthropic.com", "platform.claude.com", "a-api.anthropic.com", "a-cdn.anthropic.com", "s-cdn.anthropic.com"}},
+	{"ChatGPT", "chatgpt.com", []string{"chatgpt.com", "www.chatgpt.com", "chat.openai.com", "api.openai.com", "ab.chatgpt.com", "cdn.oaistatic.com", "auth.openai.com", "files.oaiusercontent.com", "sentinel.openai.com", "ws.chatgpt.com", "android.chat.openai.com", "ios.chat.openai.com", "persistent.oaistatic.com", "auth0.openai.com", "cdn.openai.com"}},
+	{"Claude", "claude.ai", []string{"claude.ai", "www.claude.ai", "api.claude.ai", "api.anthropic.com", "console.anthropic.com", "statsig.anthropic.com", "claude.com", "www.claude.com", "api.claude.com", "anthropic.com", "www.anthropic.com", "auth.anthropic.com", "claudeusercontent.com", "a-api.anthropic.com", "a-cdn.anthropic.com", "s-cdn.anthropic.com", "assets-proxy.anthropic.com", "platform.claude.com", "platform.claude.ai", "downloads.claude.ai"}},
 	{"Gemini", "gemini.google.com", []string{"gemini.google.com", "aistudio.google.com", "notebooklm.google.com", "generativelanguage.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "geminiweb-pa.clients6.google.com"}},
 	{"Grok", "grok.com", []string{"grok.com", "www.grok.com", "assets.grok.com", "x.ai", "api.x.ai", "accounts.x.ai"}},
 }
@@ -254,6 +254,8 @@ func aiBypass(rep *reporter, on map[string]bool, allow func(string)) string {
 func keepAI(ctx context.Context, rep *reporter, on map[string]bool, allow func(string), apply func(string)) {
 	known := map[string]string{} // домен -> адрес прокси
 	want := on
+	next := map[string]time.Time{}
+	tries := map[string]int{}
 	for round := 0; ctx.Err() == nil; round++ {
 		if len(want) > 0 {
 			changed := false
@@ -290,8 +292,15 @@ func keepAI(ctx context.Context, rep *reporter, on map[string]bool, allow func(s
 			if !tlsOK(ip, svc.main) {
 				time.Sleep(2 * time.Second)
 				if !tlsOK(ip, svc.main) {
-					rep.say("%s: прокси %s не отвечает, ищу замену", svc.name, ip)
-					want[svc.name] = true
+					if time.Now().After(next[svc.name]) { // повторные замены всё реже
+						rep.say("%s: прокси %s не отвечает, ищу замену", svc.name, ip)
+						want[svc.name] = true
+						pause := []time.Duration{1, 2, 4, 8}[tries[svc.name]%4]
+						next[svc.name] = time.Now().Add(pause * time.Minute)
+						if tries[svc.name] < 3 {
+							tries[svc.name]++
+						}
+					}
 				}
 			}
 		}
