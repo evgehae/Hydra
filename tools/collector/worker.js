@@ -16,10 +16,11 @@ export default {
       ws.binaryType = 'arraybuffer';
       ws.accept();
       const out = tcp.writable.getWriter();
-      ws.addEventListener('message', (e) => { out.write(new Uint8Array(e.data)).catch(() => ws.close()); });
+      ws.addEventListener('message', (e) => { out.write(new Uint8Array(e.data)).catch((x) => ws.close(1011, ('запись: ' + x.message).slice(0, 40))); });
       ws.addEventListener('close', () => { tcp.close().catch(() => {}); });
       tcp.readable.pipeTo(new WritableStream({ write(c) { ws.send(c); } }))
-        .catch(() => {}).finally(() => { try { ws.close(); } catch { /* уже закрыт */ } });
+        .then(() => ws.close(1000, 'сервер закрыл соединение'), (x) => ws.close(1011, ('чтение: ' + x.message).slice(0, 40)))
+        .catch(() => { /* уже закрыт */ });
       return new Response(null, { status: 101, webSocket: client });
     }
 

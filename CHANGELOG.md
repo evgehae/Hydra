@@ -2,6 +2,10 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 166 — диагностика голоса (поверх 165)
+- Файлы: voicerelay.go, tools/collector/worker.js (обновить вручную), CHANGELOG.md, whatsnew.txt.
+- При закрытии голосового соединения в журнал пишутся длительность, байты и причина. Поведение не менялось.
+
 ## Патч 165 — голос ИИ через Worker (поверх 164)
 - Файлы: voicerelay.go (новый), engine.go, tools/collector/worker.js, CHANGELOG.md, whatsnew.txt.
 - TCP 443 к адресам 34.x/35.x, куда приложение слало STUN на 3478, идёт по WebSocket через Worker.

@@ -35,6 +35,8 @@ type vrConn struct {
 	done           chan struct{}
 	dead           bool
 	tun            io.Writer
+	why            string // патч 166: диагностика
+	got, sent      int    // байт от приложения и от сервера
 }
 
 var (
@@ -101,6 +103,7 @@ func voiceRelay(tun io.Writer, p []byte) bool {
 		return false // соединение началось не у нас
 	}
 	if flags&0x04 != 0 {
+		c.note("приложение сбросило (RST)")
 		c.close(false)
 		return true
 	}
@@ -119,6 +122,7 @@ func voiceRelay(tun io.Writer, p []byte) bool {
 			select {
 			case c.up <- append([]byte(nil), data...):
 				c.rcv += uint32(len(data))
+				c.got += len(data)
 			default: // очередь полна: не подтверждаем, приложение повторит
 			}
 		}
@@ -128,6 +132,9 @@ func voiceRelay(tun io.Writer, p []byte) bool {
 		c.rcv++
 		c.send(0x11, c.snd, nil)
 		c.snd++
+		if c.why == "" {
+			c.why = "приложение закрыло (FIN)"
+		}
 		go c.close(false)
 	}
 	return true
@@ -193,7 +200,24 @@ func (c *vrConn) close(reset bool) {
 	vrMu.Unlock()
 }
 
+// note запоминает первую причину закрытия.
+func (c *vrConn) note(why string) {
+	c.mu.Lock()
+	if c.why == "" {
+		c.why = why
+	}
+	c.mu.Unlock()
+}
+
 func (c *vrConn) run() {
+	start := time.Now()
+	defer func() {
+		c.mu.Lock()
+		// «приложение приняло» — сколько байт сервера подтвердил телефон
+		Logf("🎙 голос закрыт через %.1f с: от приложения %d Б, от сервера %d Б, приложение приняло %d Б, причина: %s",
+			time.Since(start).Seconds(), c.got, c.sent, int(c.una-c.iss-1), c.why)
+		c.mu.Unlock()
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			Logf("⚠ голос через Worker: паника: %v", r)
@@ -237,7 +261,15 @@ func (c *vrConn) run() {
 	}()
 	for {
 		op, d, err := vrRead(rd)
-		if err != nil || op == 8 {
+		if err != nil {
+			c.note("обрыв связи с Worker: " + err.Error())
+			return
+		}
+		if op == 8 {
+			if len(d) > 2 {
+				c.note("Worker: " + string(d[2:]))
+			}
+			c.note("Worker закрыл без объяснения")
 			return
 		}
 		if op == 9 {
@@ -259,6 +291,7 @@ func (c *vrConn) run() {
 			}
 			c.send(0x18, c.snd, d[:n])
 			c.snd += uint32(n)
+			c.sent += n
 			c.mu.Unlock()
 			d = d[n:]
 		}
