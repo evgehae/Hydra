@@ -1,3 +1,4 @@
+import { connect } from 'cloudflare:sockets';
 // Сборщик опыта Гидры: Cloudflare Worker + KV. Хранит анонимные отчёты, IP отправителя НЕ сохраняется.
 // Развёртывание: см. README.md в этой папке.
 const ALLOWED = ['v', 'id', 'ts', 'app', 'android', 'vendor', 'tv', 'settings', 'priors', 'ai'];
@@ -5,6 +6,22 @@ const ALLOWED = ['v', 'id', 'ts', 'app', 'android', 'vendor', 'tv', 'settings', 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+
+    // Патч 165: голос ИИ. Только порт 443 и только сети 34.x / 35.x, это не открытый прокси.
+    if (url.pathname === '/voice') {
+      const ip = url.searchParams.get('ip') || '';
+      if (req.headers.get('upgrade') !== 'websocket' || !/^3[45](\.\d{1,3}){3}$/.test(ip)) return new Response('not found', { status: 404 });
+      const tcp = connect({ hostname: ip, port: 443 });
+      const [client, ws] = Object.values(new WebSocketPair());
+      ws.binaryType = 'arraybuffer';
+      ws.accept();
+      const out = tcp.writable.getWriter();
+      ws.addEventListener('message', (e) => { out.write(new Uint8Array(e.data)).catch(() => ws.close()); });
+      ws.addEventListener('close', () => { tcp.close().catch(() => {}); });
+      tcp.readable.pipeTo(new WritableStream({ write(c) { ws.send(c); } }))
+        .catch(() => {}).finally(() => { try { ws.close(); } catch { /* уже закрыт */ } });
+      return new Response(null, { status: 101, webSocket: client });
+    }
 
     // Патч 140: запасной путь регистрации WARP. Только два запроса регистрации, ничего не сохраняем.
     if (url.pathname.startsWith('/warp/')) {

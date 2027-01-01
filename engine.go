@@ -221,6 +221,9 @@ func (e *Engine) readTunLoop() (done bool) {
 			}
 			continue
 		}
+		if voiceRelay(e.tun, buf[:n]) {
+			continue // патч 165: голос ИИ идёт через Worker
+		}
 		if r := e.guard.check(buf[:n]); r != nil {
 			e.tun.Write(r) // мёртвое соединение прошлого запуска: RST / «порт недоступен», приложение сразу откроет новое
 			continue

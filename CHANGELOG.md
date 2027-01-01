@@ -2,6 +2,11 @@
 
 Единый changelog проекта. Отдельные `NOTE.txt` в zip-патчах не используются.
 
+## Патч 165 — голос ИИ через Worker (поверх 164)
+- Файлы: voicerelay.go (новый), engine.go, tools/collector/worker.js, CHANGELOG.md, whatsnew.txt.
+- TCP 443 к адресам 34.x/35.x, куда приложение слало STUN на 3478, идёт по WebSocket через Worker.
+- Worker нужно обновить вручную. Не компилировался и на телефоне не проверялся. Откат: git revert этого коммита.
+
 ## Патч 164 — «Что нового»
 - Файл: app/src/main/assets/whatsnew.txt: записи про 161, 162 и номер у 160. Код не менялся.
 
