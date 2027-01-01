@@ -114,6 +114,7 @@ fun HydraBackground(content: @Composable () -> Unit) {
         FxBackground()
         content()
         FxCreature()
+        FxEdge()
     }
 }
 

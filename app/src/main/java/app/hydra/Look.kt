@@ -31,12 +31,23 @@ object Look {
         Choice("galaxy", "Космос с НЛО"), Choice("war", "Поле боя"), Choice("city", "Киберпанк-город"),
         Choice("ruins", "Апокалипсис"), Choice("frost", "Метель и узоры"), Choice("darknet", "Даркнет"),
         Choice("hell", "Адское пламя"), Choice("ocean", "Океан с акулой"), Choice("forest", "Волшебный лес"),
-        Choice("steam", "Шестерёнки и пар"),
+        Choice("steam", "Шестерёнки и пар"), Choice("petals", "Лепестки роз"), Choice("silk", "Шёлк"),
+        Choice("candles", "Свечи"), Choice("sakura", "Сакура"), Choice("leaves", "Листопад"), Choice("bokeh", "Огни боке"),
+        Choice("storm", "Гроза с молнией"), Choice("confetti", "Конфетти"), Choice("warp", "Гиперскорость"),
     )
     val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"),
         Choice("tanks", "Танки"), Choice("jets", "Истребители"), Choice("salvo", "Ракетные залпы"), Choice("ufos", "Летающие тарелки"),
         Choice("aliens", "Пришельцы"), Choice("asteroids", "Астероиды"), Choice("dragon", "Дракон"), Choice("bats", "Летучие мыши"),
-        Choice("ghosts", "Призраки"), Choice("fish", "Стая рыб"), Choice("drones", "Дроны"), Choice("penguins", "Пингвины"))
+        Choice("ghosts", "Призраки"), Choice("fish", "Стая рыб"), Choice("drones", "Дроны"), Choice("penguins", "Пингвины"),
+        Choice("butterflies", "Бабочки"), Choice("fireflies", "Светлячки"), Choice("jellyfish", "Медузы"),
+        Choice("phoenix", "Феникс"), Choice("hearts", "Сердца"))
+    val edges = listOf(Choice("none", "Нет"), Choice("comet", "Бегущая полоска"), Choice("twins", "Две кометы"),
+        Choice("rainbow", "Радуга по кругу"), Choice("breath", "Весь край светится"), Choice("sides", "Боковые волны"),
+        Choice("fireflies", "Светлячки по краям"), Choice("garland", "Гирлянда"), Choice("runner", "Бегущие штрихи"),
+        Choice("fire", "Огонь"), Choice("frost", "Иней"), Choice("wave", "Неоновые волны"), Choice("electric", "Молнии"),
+        Choice("aurora", "Северное сияние"), Choice("hearts", "Сердечки"), Choice("bubbles", "Пузырьки"),
+        Choice("corners", "Свет из углов"), Choice("equalizer", "Эквалайзер"))
+    val edgeSizes = listOf(Choice("thin", "Тонкий"), Choice("mid", "Средний"), Choice("thick", "Широкий"))
     val eyes = listOf(
         Choice("none", "Без глаз"), Choice("evil", "Злые с ухмылкой"), Choice("cartoon", "Мультяшные"),
         Choice("cat", "Кошачьи"), Choice("cyclops", "Циклоп"), Choice("robot", "Робот"),
@@ -81,14 +92,14 @@ object Look {
     val colorKeys = listOf(
         "accent" to "Основной цвет", "on" to "Ползунок включён", "thumb" to "Кружок ползунка",
         "title" to "Надпись WARP", "subtitle" to "Надпись CLAUDE", "text" to "Текст", "card" to "Окошки и строки",
-        "bg" to "Фон (верх)", "bg2" to "Фон (низ)", "fx" to "Снег и частицы", "eyes" to "Глаза", "snake" to "Змея и паук",
+        "bg" to "Фон (верх)", "bg2" to "Фон (низ)", "fx" to "Снег и частицы", "eyes" to "Глаза", "snake" to "Змея и паук", "edge" to "Обвод экрана",
     )
 
     val presets = listOf(
         "galaxy" to "🚀 Космос", "war" to "🪖 Военный", "cyber" to "🌆 Киберпанк", "apocalypse" to "☄️ Апокалипсис",
         "frost" to "❄️ Лёд", "hacker" to "💻 Хакер", "demon" to "😈 Демон", "ocean" to "🦈 Океан",
         "forest" to "🌲 Волшебный лес", "steam" to "⚙️ Стимпанк", "newyear" to "🎄 Новый год", "halloween" to "🎃 Жуть",
-        "neon" to "💜 Неон", "matrix" to "🟩 Матрица", "quiet" to "🌑 Тихий AMOLED", "default" to "↩ Как было",
+        "passion" to "🌹 Страсть", "sakura" to "🌸 Сакура", "storm" to "⚡ Гроза", "neon" to "💜 Неон", "matrix" to "🟩 Матрица", "quiet" to "🌑 Тихий AMOLED", "default" to "↩ Как было",
     )
     // живые темы: часть суток -> название
     val dayParts = listOf("morning" to "Утро (6–11)", "day" to "День (11–18)", "evening" to "Вечер (18–23)", "night" to "Ночь (23–6)")
@@ -100,6 +111,8 @@ object Look {
     var effect by mutableStateOf("none")
     var creature by mutableStateOf("none")
     var eye by mutableStateOf("none")
+    var edge by mutableStateOf("none")
+    var edgeSize by mutableStateOf("mid")
     var title by mutableStateOf("fire")
     var font by mutableStateOf("default")
     var toggle by mutableStateOf("classic")
@@ -151,6 +164,7 @@ object Look {
         fun s(k: String, d: String) = p.getString(k, d) ?: d
         background = s("background", "black"); effect = s("effect", "none"); creature = s("creature", "none")
         eye = s("eye", "none"); title = s("title", "fire"); font = s("font", "default"); toggle = s("toggle", "classic")
+        edge = s("edge", "none"); edgeSize = s("edge_size", "mid")
         shape = s("shape", "soft"); border = s("border", "none"); transition = s("transition", "fade")
         animate = p.getBoolean("animate", true)
         toggleLow = p.getBoolean("toggle_low", true)
@@ -176,6 +190,7 @@ object Look {
             .putString("background", background).putString("effect", effect).putString("creature", creature)
             .putString("eye", eye).putString("title", title).putString("font", font).putString("toggle", toggle)
             .putString("shape", shape).putString("border", border).putString("transition", transition)
+            .putString("edge", edge).putString("edge_size", edgeSize)
             .putBoolean("animate", animate).putString("hidden", hidden.joinToString(","))
             .putString("order", order.joinToString(","))
         for ((k, v) in colors) e.putInt("c_$k", v)
@@ -250,7 +265,7 @@ object Look {
     fun random() {
         fun any(list: List<Choice>) = list.filter { it.code != "custom" }.random().code
         background = any(backgrounds); effect = any(effects); eye = any(eyes); title = any(titles); toggle = any(toggles)
-        font = any(fonts); shape = any(shapes); border = any(borders); transition = any(transitions)
+        font = any(fonts); shape = any(shapes); border = any(borders); transition = any(transitions); edge = any(edges)
         creature = if (kotlin.random.Random.nextInt(4) == 0) any(creatures) else "none"
         val main = Color.hsv(kotlin.random.Random.nextFloat() * 359f, 0.8f, 0.9f)
         colors = mapOf("accent" to main.toArgb())
@@ -290,11 +305,14 @@ object Look {
 
     /** Готовые наборы: одним нажатием. */
     fun preset(code: String) {
-        colors = mapOf(); background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
+        colors = mapOf(); edge = "none"; background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
         font = "default"; toggle = "classic"; shape = "soft"; border = "none"; transition = "fade"; animate = true
         fun c(vararg p: Pair<String, Long>) { colors = p.associate { it.first to Color(it.second).toArgb() } }
         when (code) {
-            "newyear" -> { background = "blue"; effect = "snow"; title = "ice"; toggle = "star"; border = "neon"; c("accent" to 0xFFD93A3A, "on" to 0xFF1F9D55) }
+            "passion" -> { background = "custom"; effect = "silk"; creature = "hearts"; title = "neon"; font = "Lobster-Regular"; toggle = "neon"; shape = "round"; border = "neon"; edge = "breath"; c("bg" to 0xFF3D0614, "bg2" to 0xFF0A0004, "accent" to 0xFFE0243F, "edge" to 0xFFD1123A) }
+            "sakura" -> { background = "custom"; effect = "sakura"; creature = "butterflies"; title = "neon"; font = "Pacifico-Regular"; shape = "round"; edge = "aurora"; c("bg" to 0xFF3A1830, "bg2" to 0xFF0E050C, "accent" to 0xFFFF7FAE, "title" to 0xFFFF9CC2) }
+            "storm" -> { background = "graphite"; effect = "storm"; title = "ice"; shape = "cut"; border = "accent"; edge = "electric"; c("accent" to 0xFF5AA9FF) }
+            "newyear" -> { edge = "garland"; background = "blue"; effect = "snow"; title = "ice"; toggle = "star"; border = "neon"; c("accent" to 0xFFD93A3A, "on" to 0xFF1F9D55) }
             "halloween" -> { background = "toxic"; effect = "sparks"; creature = "both"; eye = "evil"; font = "RubikWetPaint-Regular"; toggle = "eye"; border = "neon"; c("accent" to 0xFF57E32C, "eyes" to 0xFF8CFF2E, "snake" to 0xFF3FBF3F) }
             "neon" -> { background = "violet"; effect = "stars"; title = "neon"; toggle = "neon"; border = "rainbow"; transition = "zoom"; c("accent" to 0xFFFF2EC4) }
             "matrix" -> { effect = "matrix"; title = "glitch"; font = "mono"; shape = "sharp"; border = "accent"; toggle = "square"; c("accent" to 0xFF22C55E, "text" to 0xFFB9FFC9, "title" to 0xFF39FF6A) }

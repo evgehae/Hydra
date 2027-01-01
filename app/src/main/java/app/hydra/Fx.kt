@@ -143,7 +143,7 @@ fun FxBackground() {
                 val color = listOf(Color(0xFF2CF59A), Color(0xFF3BA7FF), Color(0xFFB04CFF))[i]
                 drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.28f), Color.Transparent), c, w * 0.75f), w * 0.75f, c)
             }
-            else -> scene(effect, t, tint)
+            else -> if (!extraEffect(effect, t, tint)) scene(effect, t, tint)
         }
         Unit
     }
@@ -159,7 +159,10 @@ fun FxCreature() {
         val t = time.value
         if (kind == "snake" || kind == "both") snake(t * 1.5f)
         if (kind == "spider" || kind == "both") spider(t)
-        if (kind != "snake" && kind != "spider" && kind != "both") beast(kind, t, Look.colors["snake"]?.let { Color(it) })
+        if (kind != "snake" && kind != "spider" && kind != "both") {
+            val own = Look.colors["snake"]?.let { Color(it) }
+            if (!extraBeast(kind, t, own)) beast(kind, t, own)
+        }
     }
 }
 
