@@ -332,9 +332,21 @@ func startSession(rep *reporter, set settings) (s *session, err error) {
 	hydra.SetBlockQUIC(set.On["quic"])
 	hydra.SetBlockList("")
 	if set.On["adblock"] {
-		go func() {
-			rep.say("Блокировка рекламы: %d доменов", loadAdList(dir))
-			_ = command("ipconfig", "/flushdns").Run()
+		go func() { // список может не скачаться, пока туннель не поднялся: пробуем ещё
+			for try := 0; try < 6 && ctx.Err() == nil; try++ {
+				if n := loadAdList(dir); n > 0 {
+					rep.say("Блокировка рекламы: %d доменов", n)
+					_ = command("ipconfig", "/flushdns").Run()
+					return
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(30 * time.Second):
+				}
+			}
+			if ctx.Err() == nil {
+				rep.say("Блокировка рекламы: список не скачался")
+			}
 		}()
 	}
 	if len(ai) > 0 {
