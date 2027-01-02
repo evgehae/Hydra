@@ -130,6 +130,12 @@ fun DrawScope.spriteBeast(kind: String, t: Float): Boolean {
             val beat = 1f + 0.12f * sin(t * 3f + i)
             sprite(img, way(t * 0.8f, i), (36f + 30f * rn(i, 3)) * d * beat, angle = sin(t * 2f + i) * 14f)
         }
+        "fish" -> for (i in 0 until 7) {
+            val img = Sprites.get(listOf("tropical_fish", "fish", "blowfish")[i % 3]) ?: continue
+            val c = way(t * 0.8f, i)
+            // рыбы смотрят влево
+            sprite(img, c, (40f + 28f * rn(i, 3)) * d, flip = way(t * 0.8f + 0.1f, i).x > c.x, angle = sin(t * 4f + i) * 5f)
+        }
         "bats" -> for (i in 0 until 8) {
             val img = Sprites.get(batFrame(t, i)) ?: continue
             val c = way(t * 1.6f, i) + Offset(0f, sin(t * 10f + i) * 5f * d)

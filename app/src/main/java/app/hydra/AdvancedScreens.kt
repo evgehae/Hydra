@@ -262,15 +262,6 @@ fun AdvancedScreen(
     val bodies = mapOf<String, @Composable () -> Unit>(
         "apps" to {
         SettingRow(stringResource(R.string.conn_apps), onClick = onApps)
-        var ads by remember { mutableStateOf(AdBlock.enabled(ctx)) }
-        var adsNote by remember { mutableStateOf("Действует сразу. Не работает, если в Android прописан свой «Частный DNS».") }
-        SettingSwitchRow("Блокировать рекламу и трекеры", subtitle = adsNote, checked = ads, onChange = {
-            ads = it
-            Ext.setBool(ctx, "adblock", it)
-            adsNote = if (it) "Загружаю список…" else "Выключено"
-            AdBlock.apply(ctx) { msg -> adsNote = msg }
-        })
-        AdAppsRow()
         // Android держит только один VPN: вместе со сторонним VPN обход ИИ возможен лишь через «Частный DNS»
         SettingRow(
             "ИИ без Hydra VPN (частный DNS)",

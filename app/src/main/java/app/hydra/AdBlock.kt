@@ -45,14 +45,14 @@ object AdBlock {
             val source = BASE + if (strong) "pro-onlydomains.txt" else "light-onlydomains.txt"
             val file = File(app.filesDir, if (strong) "blocklist_pro.txt" else "blocklist.txt")
             // сначала то, что уже есть, чтобы защита работала сразу
-            if (file.exists()) done("Заблокированных доменов: ${mobile.Mobile.setBlockList(file.readText())}")
+            if (file.exists()) done("Заблокированных доменов: ${mobile.Mobile.setBlockList(Ads.filter(app, file.readText()))}")
             if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 3 * 24 * 3600_000L) {
                 val urls = listOfNotNull(source, Mirror.jsdelivr(source))
                 val body = Mirror.text("text/plain", *urls.toTypedArray())
                 // пустой или обрезанный ответ не должен затирать рабочий список
                 if (body != null && body.length > 200_000) {
                     file.writeText(body)
-                    done("Заблокированных доменов: ${mobile.Mobile.setBlockList(body)}")
+                    done("Заблокированных доменов: ${mobile.Mobile.setBlockList(Ads.filter(app, body))}")
                 } else if (!file.exists()) done("Список не скачался, попробую при следующем подключении")
             }
         } catch (t: Throwable) {

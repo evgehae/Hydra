@@ -154,7 +154,7 @@ fun HomeScreen(
             info = "news"
         }
     }
-    if (info.isNotEmpty()) InfoDialog(info) { info = "" }
+    if (info == "ads") AdsScreen { info = "" } else if (info.isNotEmpty()) InfoDialog(info) { info = "" }
     // патч 138: экран не прокручивается; если не влезает, всё чуть уменьшается целиком
     Column(Modifier.fillMaxSize().navigationBarsPadding().secretGestures().shrinkToFit().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -180,6 +180,10 @@ fun HomeScreen(
                     DropdownMenuItem(
                         text = { Text("Оформление") },
                         onClick = { menu = false; onLook() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Реклама") },
+                        onClick = { menu = false; info = "ads" }
                     )
                     DropdownMenuItem(
                         text = { Text("Трафик") },

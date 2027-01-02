@@ -25,14 +25,14 @@ object RootHosts {
 
     fun setEnabled(ctx: Context, v: Boolean, onDone: (String) -> Unit = {}) {
         Ext.setBool(ctx, KEY, v)
-        if (v) syncAsync(ctx, force = true, onDone = onDone) else removeAsync(onDone)
+        if (v || Ads.hostsOn(ctx)) syncAsync(ctx, force = true, onDone = onDone) else removeAsync(onDone)
     }
 
     private val ipRe = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 
     private fun block(ctx: Context, empty: Boolean): String {
         val sb = StringBuilder("# HYDRA-LIVE-BEGIN\n")
-        if (!empty) for (l in AiDns.overrideText(ctx).lines()) {
+        if (!empty && enabled(ctx)) for (l in AiDns.overrideText(ctx).lines()) {
             val d = l.substringBefore('=').trim()
             if (d.isEmpty() || d.startsWith("*") || !d.contains('.')) continue
             val ips = l.substringAfter('=', "").split(',').map { it.trim() }.filter { it.matches(ipRe) }
@@ -80,7 +80,8 @@ echo "END=1"
         if (!RootHelper.hasRoot()) return false to "root недоступен"
         val blkFile = File(ctx.filesDir, "hydra.hosts.blk")
         val blk = block(ctx, empty)
-        blkFile.writeText(blk)
+        val ads = if (Ads.hostsOn(ctx)) Ads.hostsText(ctx) else ""
+        blkFile.writeText(blk.replace("# HYDRA-LIVE-END\n", ads + "# HYDRA-LIVE-END\n"))
         val (code, out) = RootHelper.su(listOf(script(blkFile.absolutePath)), timeoutMs = 20000)
         val kv = HashMap<String, String>()
         val extra = ArrayList<String>()
@@ -91,7 +92,7 @@ echo "END=1"
         val inInit = kv["INIT_SEES"]?.trim()?.toIntOrNull() ?: 0
         val visible = appSees()
         val ok = code == 0 && inInit >= 1
-        val records = blk.lines().count { it.isNotBlank() && !it.startsWith("#") }
+        val records = blk.lines().count { it.isNotBlank() && !it.startsWith("#") } + ads.count { it == '\n' }
         val head = when {
             ok && visible -> "Живой hosts включён: $records записей, приложения его видят"
             ok -> "Смонтировано, но Гидра (как обычное приложение) блок НЕ видит: прошивка изолирует монтирование"
@@ -111,11 +112,11 @@ echo "END=1"
 
     /** Применить (или проверить) живой hosts. force — игнорировать «ничего не менялось». */
     fun syncAsync(ctx: Context, force: Boolean = false, onDone: (String) -> Unit = {}) {
-        if (!enabled(ctx)) return
+        if (!enabled(ctx) && !Ads.hostsOn(ctx)) return
         val app = ctx.applicationContext
         ex.execute {
             try {
-                val h = block(app, false).hashCode()
+                val h = block(app, false).hashCode() * 31 + Ads.stamp(app).hashCode()
                 if (!force && h == lastHash && lastOk) { onDone(lastMessage); return@execute }
                 val (ok, msg) = run(app, false)
                 if (ok) lastHash = h
