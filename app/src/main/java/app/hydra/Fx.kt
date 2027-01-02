@@ -401,6 +401,10 @@ fun BigToggle(on: Boolean, busy: Boolean, onClick: () -> Unit) {
     }
     val thumb = Look.color("thumb", Color.White)
     val label = if (on) "ВКЛ" else if (busy) "…" else "ВЫКЛ"
+    if (kind in vehicleToggles) {
+        BigVehicle(kind, on, busy, onClick)
+        return
+    }
     when (kind) {
         "power", "ring", "orbit", "neon", "eye", "planet", "radar", "crystal", "gear" -> {
             val time = animSeconds()
