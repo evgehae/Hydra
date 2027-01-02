@@ -11,8 +11,9 @@ const OPT=[['bg','Фон',{black:'Чёрный',blue:'Синий',forest:'Ядо
 ['meters','Приборы',{yes:'Показывать',no:'Скрыть'}],['live','Тема по времени суток',{no:'Нет',yes:'Да'}],
 ['edge','Обвод экрана',{none:'Нет',breath:'Дыхание',run:'Бегущий свет',double:'Два огня',rainbow:'Радуга',aurora:'Сияние',electric:'Электричество',garland:'Гирлянда',fire:'Огонь',neon:'Неон',dash:'Пунктир',stars:'Искорки',wave:'Волна',corners:'Уголки'}],
 ['ew','Толщина обвода',{'3':'Тонкий','6':'Средний','11':'Широкий'}],
+['auto','Авто: новый набор каждый час',{no:'Нет',yes:'Да'}],
 ['anim','Анимации',{yes:'Включены',no:'Выключены'}]];
-const BASE={bg:'black',fx:'none',title:'classic',knob:'classic',pets:'none',eyes:'no',garland:'no',meters:'yes',live:'no',edge:'none',ew:'6',anim:'yes',ec:'#2f6bff',accent:'#2f6bff'};
+const BASE={auto:'no',bg:'black',fx:'none',title:'classic',knob:'classic',pets:'none',eyes:'no',garland:'no',meters:'yes',live:'no',edge:'none',ew:'6',anim:'yes',ec:'#2f6bff',accent:'#2f6bff'};
 const SETS={'🎄 Новый год':{bg:'blue',fx:'snow',title:'snow',knob:'snowflake',garland:'yes',accent:'#1f9d55'},
 '🎃 Жуть':{bg:'forest',fx:'sparks',title:'fire',knob:'eye',pets:'both',eyes:'yes',accent:'#58e02a'},
 '💜 Неон':{bg:'purple',fx:'stars',title:'neon',accent:'#b84dff'},
@@ -129,6 +130,16 @@ $('eyes').style.cursor='pointer';$('eyes').onclick=()=>step('eyes');
 const lg=document.querySelector('.logo');lg.style.cursor='pointer';lg.onclick=()=>step('title');
 document.querySelectorAll('.g svg').forEach(x=>{x.style.cursor='pointer';x.onclick=()=>step('edge')});
 $('home').addEventListener('dblclick',e=>{if(e.target===$('home')||e.target.classList.contains('wrap'))step('bg')});
+// удержание: ползунок меняет вид (без переключения), пустое место — живность
+{let t,held=false;
+const hold=(el,key,own)=>{el.addEventListener('pointerdown',e=>{held=false;if(own&&!own(e))return;t=setTimeout(()=>{held=true;step(key)},600)});
+ for(const n of['pointerup','pointerleave','pointercancel'])el.addEventListener(n,()=>clearTimeout(t))};
+hold($('main'),'knob');
+hold($('home'),'pets',e=>e.target===$('home')||e.target.classList.contains('wrap'));
+$('main').addEventListener('click',e=>{if(held){e.preventDefault();held=false}});}
+// «Авто»: раз в час новый готовый набор
+setInterval(()=>{if(T.auto!=='yes')return;const h=String(Math.floor(Date.now()/3600000));if(T.hour===h)return;
+ const l=Object.values(SETS).slice(0,-1);T={...BASE,...l[Math.floor(Math.random()*l.length)],auto:'yes',hour:h};apply();save()},5000);
 fetch('/theme'+k).then(r=>r.json()).then(s=>{T={...BASE,...s};apply()}).catch(apply);
 apply();requestAnimationFrame(frame);
 })();
