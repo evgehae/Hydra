@@ -63,7 +63,14 @@ fun DrawScope.aquarium(effect: String, t: Float): Boolean {
     val d = density
     val w = size.width
     val h = size.height
-    drawRect(Brush.verticalGradient(listOf(Color(0x66167FB5), Color(0x99052338))))
+    val back = Sprites.get("aq_bg")
+    if (back != null) {
+        // риф заполняет экран целиком, дно прижато к низу
+        val k = maxOf(w / back.width, h / back.height)
+        translate((w - back.width * k) / 2f, h - back.height * k) {
+            scale(k, k, Offset.Zero) { drawImage(back, Offset.Zero, alpha = 0.85f) }
+        }
+    } else drawRect(Brush.verticalGradient(listOf(Color(0x66167FB5), Color(0x99052338))))
     for (i in 0 until 5) {
         val x = w * (0.1f + 0.22f * i) + sin(t * 0.3f + i) * 30f * d
         drawLine(Color.White.copy(alpha = 0.05f), Offset(x, 0f), Offset(x - 90f * d, h), 46f * d, StrokeCap.Round)
