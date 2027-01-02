@@ -126,11 +126,56 @@ fun DrawScope.spriteBeast(kind: String, t: Float): Boolean {
             sprite(img, c, (if (i == 0) 60f else 26f + 14f * rn(i, 3)) * d, angle = turn + (if (i == 0) -90f else 90f) + sin(t * 25f + i) * 5f)
         }
         "horror" -> for (i in 0 until 8) {
-            val img = Sprites.get(listOf("ogre", "skull", "bat", "bat")[i % 4]) ?: continue
+            val img = Sprites.get(listOf("ogre", "skull", batFrame(t, i), batFrame(t, i))[i % 4]) ?: continue
             val beat = 1f + 0.12f * sin(t * 3f + i)
             sprite(img, way(t * 0.8f, i), (36f + 30f * rn(i, 3)) * d * beat, angle = sin(t * 2f + i) * 14f)
         }
+        "bats" -> for (i in 0 until 8) {
+            val img = Sprites.get(batFrame(t, i)) ?: continue
+            val c = way(t * 1.6f, i) + Offset(0f, sin(t * 10f + i) * 5f * d)
+            sprite(img, c, (52f + 44f * rn(i, 3)) * d, angle = (way(t * 1.6f + 0.1f, i).x - c.x) / d * 1.2f)
+        }
+        "spider" -> spiderSprite(t)
+        "snake" -> snakeSprite(t * 1.5f)
+        "both" -> { snakeSprite(t * 1.5f); spiderSprite(t) }
         else -> return false
     }
     return true
+}
+
+private fun batFrame(t: Float, i: Int) = "bat_${(t * 11f + i * 1.3f).toInt() % 4}"
+
+private fun DrawScope.spiderSprite(t: Float) {
+    val d = density
+    fun at(x: Float) = Offset(
+        size.width * (0.5f + 0.40f * sin(x * 0.31f + 3f) + 0.08f * sin(x * 1.13f)),
+        size.height * (0.5f + 0.39f * sin(x * 0.23f + 4.7f) + 0.07f * cos(x * 0.97f)),
+    )
+    val c = at(t)
+    val n = at(t + 0.05f)
+    val img = Sprites.get("spider_${(t * 8f).toInt() % 2}") ?: return
+    // паук на картинке смотрит вверх
+    sprite(img, c, 76f * d, angle = atan2(n.y - c.y, n.x - c.x) * 180f / 3.14159f + 90f)
+}
+
+private fun DrawScope.snakeSprite(t: Float) {
+    val d = density
+    val head = Sprites.get("snake_head") ?: return
+    val body = Sprites.get("snake_body") ?: return
+    fun at(x: Float) = Offset(
+        size.width * (0.5f + 0.40f * sin(x * 0.31f) + 0.08f * sin(x * 1.13f)),
+        size.height * (0.5f + 0.39f * sin(x * 0.23f + 1.7f) + 0.07f * cos(x * 0.97f)),
+    )
+    val n = 52
+    for (i in n downTo 1) {
+        val p = at(t - i * 0.048f)
+        val v = p - at(t - i * 0.048f - 0.02f)
+        val len = v.getDistance().coerceAtLeast(0.001f)
+        val wave = Offset(-v.y / len, v.x / len) * (sin(t * 7f - i * 0.45f) * 7f * d)
+        sprite(body, p + wave, (30f - 22f * i / n) * d, angle = atan2(v.y, v.x) * 180f / 3.14159f - 90f)
+    }
+    val c = at(t)
+    val v = c - at(t - 0.05f)
+    // голова на картинке смотрит влево
+    sprite(head, c, 54f * d, angle = atan2(v.y, v.x) * 180f / 3.14159f + 180f)
 }

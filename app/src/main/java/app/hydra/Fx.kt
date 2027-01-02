@@ -157,6 +157,9 @@ fun FxCreature() {
     val time = animSeconds()
     Canvas(Modifier.fillMaxSize()) {
         val t = time.value
+        // свой цвет змеи и паука — прежний рисунок, иначе новые картинки
+        val drawn = (kind == "snake" || kind == "spider" || kind == "both") && "snake" !in Look.colors && spriteBeast(kind, t)
+        if (drawn) return@Canvas
         if (kind == "snake" || kind == "both") snake(t * 1.5f)
         if (kind == "spider" || kind == "both") spider(t)
         if (kind != "snake" && kind != "spider" && kind != "both") {
