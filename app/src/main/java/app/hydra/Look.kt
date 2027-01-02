@@ -115,6 +115,9 @@ object Look {
     var eye by mutableStateOf("none")
     var edge by mutableStateOf("none")
     var edgeSize by mutableStateOf("mid")
+    // патч 174: выбранный руками обвод не сбрасывают наборы и «Авто» всей темы
+    var edgeUser by mutableStateOf("")
+    val shownEdge: String get() = edgeUser.ifEmpty { edge }
     var title by mutableStateOf("fire")
     var font by mutableStateOf("default")
     var toggle by mutableStateOf("classic")
@@ -149,7 +152,7 @@ object Look {
         for (id in autoKeys) when (id) {
             "background" -> background = other(backgrounds, background)
             "effect" -> effect = other(effects, effect)
-            "edge" -> edge = other(edges, edge)
+            "edge" -> edgeUser = other(edges, shownEdge)
             "edgeSize" -> edgeSize = other(edgeSizes, edgeSize)
             "creature" -> creature = other(creatures, creature)
             "eye" -> eye = other(eyes, eye)
@@ -197,6 +200,7 @@ object Look {
         eye = s("eye", "none"); title = s("title", "fire"); font = s("font", "default"); toggle = s("toggle", "classic")
         autoKeys = s("auto_keys", "").split(",").filter { it.isNotEmpty() }.toSet(); autoSec = p.getInt("auto_sec", 60)
         edge = s("edge", "none"); edgeSize = s("edge_size", "mid")
+        edgeUser = s("edge_user", if (edge == "none") "" else edge)
         shape = s("shape", "soft"); border = s("border", "none"); transition = s("transition", "fade")
         animate = p.getBoolean("animate", true)
         toggleLow = p.getBoolean("toggle_low", true)
@@ -222,7 +226,7 @@ object Look {
             .putString("background", background).putString("effect", effect).putString("creature", creature)
             .putString("eye", eye).putString("title", title).putString("font", font).putString("toggle", toggle)
             .putString("shape", shape).putString("border", border).putString("transition", transition)
-            .putString("edge", edge).putString("edge_size", edgeSize)
+            .putString("edge", edge).putString("edge_user", edgeUser).putString("edge_size", edgeSize)
             .putBoolean("animate", animate).putString("hidden", hidden.joinToString(","))
             .putString("order", order.joinToString(","))
         for ((k, v) in colors) e.putInt("c_$k", v)
@@ -338,7 +342,7 @@ object Look {
 
     /** Готовые наборы: одним нажатием. */
     fun preset(code: String) {
-        colors = mapOf(); autoKeys = setOf(); edge = "none"; background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
+        colors = mapOf(); edge = "none"; background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
         font = "default"; toggle = "classic"; shape = "soft"; border = "none"; transition = "fade"; animate = true
         fun c(vararg p: Pair<String, Long>) { colors = p.associate { it.first to Color(it.second).toArgb() } }
         when (code) {

@@ -204,7 +204,7 @@ private fun DrawScope.edge(kind: String, t: Float, width: Float, custom: Color?)
 
 @Composable
 fun FxEdge() {
-    val kind = Look.edge
+    val kind = Look.shownEdge
     if (kind == "none" || !Look.animate) return
     val time = animSeconds()
     Canvas(Modifier.fillMaxSize()) {

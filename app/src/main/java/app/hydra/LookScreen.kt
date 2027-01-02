@@ -88,7 +88,7 @@ fun LookScreen(onBack: () -> Unit) {
     val picks = listOf(
         Pick("background", "Фон", Look.backgrounds, { Look.background }, { Look.background = it }),
         Pick("effect", "Эффект на фоне", Look.effects, { Look.effect }, { Look.effect = it }),
-        Pick("edge", "Обвод экрана", Look.edges, { Look.edge }, { Look.edge = it }),
+        Pick("edge", "Обвод экрана", Look.edges, { Look.shownEdge }, { Look.edgeUser = it }),
         Pick("edgeSize", "Ширина обвода", Look.edgeSizes, { Look.edgeSize }, { Look.edgeSize = it }),
         Pick("creature", "Кто ползает", Look.creatures, { Look.creature }, { Look.creature = it }),
         Pick("eye", "Глаза на главном", Look.eyes, { Look.eye }, { Look.eye = it }),

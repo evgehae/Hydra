@@ -51,6 +51,17 @@ fun AdAppsRow() {
     var chosen by remember { mutableStateOf(AdBlock.apps(ctx)) }
     var strong by remember { mutableStateOf(Ext.bool(ctx, "adblock_strong")) }
 
+    var cutNote by remember { mutableStateOf("Убирает полноэкранные ролики. Награды за рекламу тоже пропадут") }
+    var cut by remember { mutableStateOf(AdCut.done(ctx).isNotEmpty()) }
+    SettingSwitchRow("Вырезать рекламные окна (root)", subtitle = cutNote, checked = cut, onChange = { on ->
+        val pkgs = if (on) chosen else AdCut.done(ctx)
+        if (pkgs.isEmpty()) cutNote = "Сначала отметь приложения ниже"
+        else {
+            cut = on
+            cutNote = "Работаю…"
+            Thread { cutNote = AdCut.apply(ctx.applicationContext, pkgs, on) }.start()
+        }
+    })
     SettingRow(
         "Реклама в выбранных приложениях",
         subtitle = if (chosen.isEmpty()) "Для игр с назойливой рекламой" else "Выбрано: ${chosen.size}",
@@ -58,7 +69,7 @@ fun AdAppsRow() {
     )
     SettingSwitchRow(
         "Усиленная блокировка рекламы",
-        subtitle = "Большой список HaGeZi Pro. Если что-то перестало открываться, выключи",
+        subtitle = "Большой список HaGeZi Pro++ и защита от обхода по DoH. Если что-то перестало открываться, выключи",
         checked = strong,
         onChange = {
             strong = it

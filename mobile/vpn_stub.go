@@ -34,6 +34,8 @@ func TrapSummary() string { return "" }
 func TrapNote(msg string)  {}
 func SetBlockList(text string) int { return 0 }
 func AINames() string          { return "" }
+func AdReport() string         { return "" }
+func AdWatch(v bool)           {}
 func DeadVoiceIPs() string     { return "" }
 func SetIdle(v bool)      {}
 func SetTrapHeal(v bool)  {}

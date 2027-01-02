@@ -143,7 +143,9 @@ func dnsOverrideReply(pkt []byte) []byte {
 	if ips == nil {
 		noteAIName(name)
 	}
-	if ips == nil && blocked(name) { // патч 147: реклама и трекеры получают пустой адрес; подмена ИИ главнее
+	cut := ips == nil && blocked(name)
+	noteQuery(name, cut)
+	if cut { // патч 147: реклама и трекеры получают пустой адрес; подмена ИИ главнее
 		ips = []net.IP{net.IPv4zero.To4()}
 	}
 	if ips == nil {

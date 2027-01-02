@@ -23,10 +23,24 @@ import java.io.File
 object Ads {
     private const val SOURCE = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 
+    // патч 174: рекламные сети, которых нет в общих списках (в основном российские и игровые)
+    val EXTRA: String = listOf(
+        "mobile.yandexadexchange.net", "yandexadexchange.net", "adsdk.yandex.ru", "an.yandex.ru", "yabs.yandex.ru",
+        "adfox.yandex.ru", "ads.adfox.ru", "ad.mail.ru", "r.mradx.net", "rs.mail.ru", "target.my.com", "ad.my.com",
+        "ads.vk.com", "ad.vk.com", "googleads.g.doubleclick.net", "pubads.g.doubleclick.net", "pagead2.googlesyndication.com",
+        "ms.applovin.com", "a.applovin.com", "d.applovin.com", "rt.applovin.com", "a.applvn.com",
+        "auction.unityads.unity3d.com", "publisher-config.unityads.unity3d.com", "adserver.unityads.unity3d.com",
+        "ads.api.vungle.com", "adx.ads.vungle.com", "configure.rayjump.com", "analytics.rayjump.com", "net.rayjump.com",
+        "outcome-ssp.supersonicads.com", "init.supersonicads.com", "api16-access-sg.pangle.io", "api.bigossp.com",
+    ).joinToString("\n") { "0.0.0.0 $it" } + "\n"
+
     fun hostsOn(ctx: Context) = Ext.bool(ctx, "adblock_hosts")
-    private fun file(ctx: Context) = File(ctx.filesDir, "ads.hosts")
+    private fun file(ctx: Context) = File(ctx.filesDir, "ads2.hosts")
     fun stamp(ctx: Context): String = if (hostsOn(ctx)) "${file(ctx).lastModified()} ${file(ctx).length()}" else ""
     fun hostsText(ctx: Context): String = try { file(ctx).readText() } catch (_: Throwable) { "" }
+
+    fun black(ctx: Context): List<String> =
+        Ext.str(ctx, "ads_black").lowercase().split(' ', ',', '\n').map { it.trim() }.filter { it.contains('.') }
 
     private fun white(ctx: Context): List<String> =
         Ext.str(ctx, "ads_white").lowercase().split(' ', ',', '\n').map { it.trim() }.filter { it.contains('.') }
@@ -58,7 +72,7 @@ object Ads {
         val body = Mirror.text("text/plain", *listOfNotNull(SOURCE, Mirror.jsdelivr(SOURCE)).toTypedArray()) ?: return false
         val lines = body.lineSequence().filter { it.startsWith("0.0.0.0 ") && it != "0.0.0.0 0.0.0.0" }.joinToString("\n", postfix = "\n")
         if (lines.length < 500_000) return false
-        file(ctx).writeText(filter(ctx, lines))
+        file(ctx).writeText(filter(ctx, lines + EXTRA + black(ctx).joinToString("") { "0.0.0.0 $it\n" }))
         return true
     }
 
@@ -91,6 +105,7 @@ fun AdsScreen(onBack: () -> Unit) {
     var hosts by remember { mutableStateOf(Ads.hostsOn(ctx)) }
     var hostsNote by remember { mutableStateOf("Во всей системе, даже без VPN. Нужен root") }
     var white by remember { mutableStateOf(Ext.str(ctx, "ads_white")) }
+    var black by remember { mutableStateOf(Ext.str(ctx, "ads_black")) }
 
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -116,6 +131,13 @@ fun AdsScreen(onBack: () -> Unit) {
                     hostsNote = "Обновляю…"
                     Ads.refresh(ctx, force = true) { msg -> hostsNote = msg.substringBefore('\n') }
                 })
+                SectionLabel("Чёрный список")
+                OutlinedTextField(
+                    value = black,
+                    onValueChange = { black = it },
+                    label = { androidx.compose.material3.Text("Свои домены для блокировки (через пробел)") },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                )
                 SectionLabel("Белый список")
                 OutlinedTextField(
                     value = white,
@@ -123,8 +145,9 @@ fun AdsScreen(onBack: () -> Unit) {
                     label = { androidx.compose.material3.Text("Домены, которые не резать (через пробел)") },
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 )
-                SettingRow("Сохранить белый список", onClick = {
+                SettingRow("Сохранить списки", onClick = {
                     Ext.setStr(ctx, "ads_white", white)
+                    Ext.setStr(ctx, "ads_black", black)
                     AdBlock.apply(ctx) { msg -> allNote = msg }
                     Ads.refresh(ctx, force = true) { msg -> hostsNote = msg.substringBefore('\n') }
                 })

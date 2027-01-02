@@ -206,6 +206,7 @@ fun buildReport(ctx: android.content.Context, prefs: Prefs, vpn: VpnController, 
     sb.append("\n--- движок и память ---\n")
     sb.append(try { mobile.Mobile.diagnostics() } catch (t: Throwable) { "н/д\n" })
     sb.append(try { appTrafficReport() } catch (t: Throwable) { "" })
+    sb.append(try { adSection(ctx, prefs) } catch (t: Throwable) { "\n--- реклама: сбой ($t) ---\n" })
     sb.append("\n--- трафик приложений по адресам (что открывают и что не отвечает) ---\n")
     sb.append(try { mobile.Mobile.appFlowReport() } catch (t: Throwable) { "н/д\n" })
     sb.append("\n--- качество сети ---\n")
