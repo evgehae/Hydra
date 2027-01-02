@@ -111,6 +111,13 @@ fun HydraBackground(content: @Composable () -> Unit) {
                 kotlinx.coroutines.delay(60_000)
             }
         }
+        Sprites.init(androidx.compose.ui.platform.LocalContext.current)
+        androidx.compose.runtime.LaunchedEffect(Look.autoKeys, Look.autoSec) {
+            while (Look.autoKeys.isNotEmpty()) {
+                kotlinx.coroutines.delay(Look.autoSec * 1000L)
+                Look.autoStep()
+            }
+        }
         FxBackground()
         content()
         FxCreature()

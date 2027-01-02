@@ -121,7 +121,7 @@ fun DrawScope.extraEffect(effect: String, t: Float, tint: Color): Boolean {
                 drawLine(tint.copy(alpha = p), center + dir * far, center + dir * (far + p * 30f * d), (0.5f + 2f * p) * d, StrokeCap.Round)
             }
         }
-        else -> return false
+        else -> return aquarium(effect, t)
     }
     return true
 }
@@ -200,7 +200,7 @@ fun DrawScope.extraBeast(kind: String, t: Float, custom: Color?): Boolean {
             path.close()
             drawPath(path, color)
         }
-        else -> return false
+        else -> return spriteBeast(kind, t)
     }
     return true
 }

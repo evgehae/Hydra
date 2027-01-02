@@ -270,6 +270,7 @@ fun AdvancedScreen(
             adsNote = if (it) "Загружаю список…" else "Выключено"
             AdBlock.apply(ctx) { msg -> adsNote = msg }
         })
+        AdAppsRow()
         // Android держит только один VPN: вместе со сторонним VPN обход ИИ возможен лишь через «Частный DNS»
         SettingRow(
             "ИИ без Hydra VPN (частный DNS)",

@@ -124,8 +124,17 @@ fun LookScreen(onBack: () -> Unit) {
         SettingSwitchRow("Кнопка включения ниже", subtitle = "Ближе к центру, удобно одной рукой", checked = Look.toggleLow, onChange = { Look.toggleLow = it; Look.save() })
         SettingSwitchRow("Анимации", subtitle = "Выключи, чтобы беречь батарею", checked = Look.animate, onChange = { Look.animate = it; Look.save() })
         picks.forEach { p ->
-            SettingRow(p.name, value = p.list.firstOrNull { it.code == p.value() }?.label, onClick = { dlg = p.id })
+            SettingRow(p.name, value = (if (p.id in Look.autoKeys) "🔁 " else "") + (p.list.firstOrNull { it.code == p.value() }?.label ?: ""), onClick = { dlg = p.id })
         }
+
+        SettingRow(
+            "🔁 Как часто меняет «Авто»",
+            value = if (Look.autoSec < 60) "${Look.autoSec} сек" else "${Look.autoSec / 60} мин",
+            onClick = {
+                Look.autoSec = when (Look.autoSec) { 15 -> 30; 30 -> 60; 60 -> 300; else -> 15 }
+                Look.save()
+            },
+        )
 
         SectionLabel("Цвета")
         Look.colorKeys.forEach { (key, name) ->
@@ -175,12 +184,17 @@ fun LookScreen(onBack: () -> Unit) {
             title = { Text(p.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        (if (p.id in Look.autoKeys) "● " else "○ ") + "🔁 Авто (меняется само)",
+                        color = if (p.id in Look.autoKeys) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().clickable { Look.toggleAuto(p.id); dlg = "" }.padding(vertical = 12.dp),
+                    )
                     p.list.forEach { c ->
                         Text(
                             (if (p.value() == c.code) "● " else "○ ") + c.label,
                             fontFamily = if (p.id == "font") Look.familyOf(c.code) else null,
                             color = if (p.value() == c.code) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth().clickable { p.set(c.code); Look.save(); dlg = "" }.padding(vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { Look.autoKeys = Look.autoKeys - p.id; p.set(c.code); Look.save(); dlg = "" }.padding(vertical = 12.dp),
                         )
                     }
                 }

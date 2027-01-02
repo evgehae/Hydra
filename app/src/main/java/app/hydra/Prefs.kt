@@ -14,7 +14,7 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putBoolean("split_only", v).apply() }
 
     var splitApps: Set<String>
-        get() = sp.getStringSet("split_apps", emptySet())?.toSet() ?: emptySet()
+        get() = sp.getStringSet("split_apps", emptySet())?.filterNot { it.endsWith(".") }?.toSet() ?: emptySet()
         set(v) { sp.edit().putStringSet("split_apps", v.toSet()).apply() }
 
     var autoStart: Boolean

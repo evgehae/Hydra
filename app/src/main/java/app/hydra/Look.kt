@@ -34,13 +34,15 @@ object Look {
         Choice("steam", "Шестерёнки и пар"), Choice("petals", "Лепестки роз"), Choice("silk", "Шёлк"),
         Choice("candles", "Свечи"), Choice("sakura", "Сакура"), Choice("leaves", "Листопад"), Choice("bokeh", "Огни боке"),
         Choice("storm", "Гроза с молнией"), Choice("confetti", "Конфетти"), Choice("warp", "Гиперскорость"),
+        Choice("aq_tropic", "Аквариум: тропики"), Choice("aq_sea", "Аквариум: море"), Choice("aq_hunt", "Аквариум: хищники"),
     )
     val creatures = listOf(Choice("none", "Никого"), Choice("snake", "Змея"), Choice("spider", "Паук"), Choice("both", "Змея и паук"),
         Choice("tanks", "Танки"), Choice("jets", "Истребители"), Choice("salvo", "Ракетные залпы"), Choice("ufos", "Летающие тарелки"),
         Choice("aliens", "Пришельцы"), Choice("asteroids", "Астероиды"), Choice("dragon", "Дракон"), Choice("bats", "Летучие мыши"),
         Choice("ghosts", "Призраки"), Choice("fish", "Стая рыб"), Choice("drones", "Дроны"), Choice("penguins", "Пингвины"),
         Choice("butterflies", "Бабочки"), Choice("fireflies", "Светлячки"), Choice("jellyfish", "Медузы"),
-        Choice("phoenix", "Феникс"), Choice("hearts", "Сердца"))
+        Choice("phoenix", "Феникс"), Choice("hearts", "Сердца"),
+        Choice("rats", "Крысы и мыши 3D"), Choice("roaches", "Тараканы 3D"), Choice("horror", "Демоны и ужасы 3D"))
     val edges = listOf(Choice("none", "Нет"), Choice("comet", "Бегущая полоска"), Choice("twins", "Две кометы"),
         Choice("rainbow", "Радуга по кругу"), Choice("breath", "Весь край светится"), Choice("sides", "Боковые волны"),
         Choice("fireflies", "Светлячки по краям"), Choice("garland", "Гирлянда"), Choice("runner", "Бегущие штрихи"),
@@ -131,6 +133,35 @@ object Look {
     var gauge by mutableStateOf(0)
     var auto by mutableStateOf(false)
 
+    // патч 169: «Авто» у отдельных пунктов оформления
+    var autoKeys by mutableStateOf(setOf<String>())
+    var autoSec by mutableStateOf(60)
+
+    fun toggleAuto(id: String) {
+        autoKeys = if (id in autoKeys) autoKeys - id else autoKeys + id
+        save()
+    }
+
+    private fun other(list: List<Choice>, now: String): String =
+        list.map { it.code }.filter { it != "none" && it != "custom" && it != now }.randomOrNull() ?: now
+
+    fun autoStep() {
+        for (id in autoKeys) when (id) {
+            "background" -> background = other(backgrounds, background)
+            "effect" -> effect = other(effects, effect)
+            "edge" -> edge = other(edges, edge)
+            "edgeSize" -> edgeSize = other(edgeSizes, edgeSize)
+            "creature" -> creature = other(creatures, creature)
+            "eye" -> eye = other(eyes, eye)
+            "title" -> title = other(titles, title)
+            "toggle" -> toggle = other(toggles, toggle)
+            "font" -> font = other(fonts, font)
+            "shape" -> shape = other(shapes, shape)
+            "border" -> border = other(borders, border)
+            "transition" -> transition = other(transitions, transition)
+        }
+    }
+
     private fun after(list: List<Choice>, now: String, skip: Set<String> = emptySet()): String {
         val codes = list.map { it.code }.filter { it !in skip }
         return codes[(codes.indexOf(now) + 1) % codes.size]
@@ -164,6 +195,7 @@ object Look {
         fun s(k: String, d: String) = p.getString(k, d) ?: d
         background = s("background", "black"); effect = s("effect", "none"); creature = s("creature", "none")
         eye = s("eye", "none"); title = s("title", "fire"); font = s("font", "default"); toggle = s("toggle", "classic")
+        autoKeys = s("auto_keys", "").split(",").filter { it.isNotEmpty() }.toSet(); autoSec = p.getInt("auto_sec", 60)
         edge = s("edge", "none"); edgeSize = s("edge_size", "mid")
         shape = s("shape", "soft"); border = s("border", "none"); transition = s("transition", "fade")
         animate = p.getBoolean("animate", true)
@@ -197,6 +229,7 @@ object Look {
         e.putBoolean("toggle_low", toggleLow)
         e.putBoolean("living", living).putString("last_part", lastPart)
         e.putBoolean("auto", auto).putInt("gauge", gauge)
+        e.putString("auto_keys", autoKeys.joinToString(",")).putInt("auto_sec", autoSec)
         for ((k, v) in parts) e.putString("part_$k", v)
         e.apply()
     }
@@ -305,7 +338,7 @@ object Look {
 
     /** Готовые наборы: одним нажатием. */
     fun preset(code: String) {
-        colors = mapOf(); edge = "none"; background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
+        colors = mapOf(); autoKeys = setOf(); edge = "none"; background = "black"; effect = "none"; creature = "none"; eye = "none"; title = "fire"
         font = "default"; toggle = "classic"; shape = "soft"; border = "none"; transition = "fade"; animate = true
         fun c(vararg p: Pair<String, Long>) { colors = p.associate { it.first to Color(it.second).toArgb() } }
         when (code) {

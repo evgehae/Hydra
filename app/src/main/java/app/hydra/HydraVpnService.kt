@@ -1908,6 +1908,7 @@ private fun effectiveProtocol(): String {
     }
 
     override fun onDestroy() {
+        AdBlock.stopWatch()
         try { SocksBridge.stop() } catch (_: Throwable) {}
         try { mobile.Mobile.setTGBridgeBinder(null) } catch (_: Throwable) {}
         try { LocalDnsServer.stop() } catch (_: Exception) {}

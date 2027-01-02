@@ -353,7 +353,12 @@ fun DrawScope.vehicle(kind: String, x: Float, side: Float, t: Float, on: Boolean
     when (kind) {
         "tank" -> {
             for (i in 0 until 9) drawLine(Color.Black.copy(alpha = 0.3f), Offset(i * size.width / 8f, size.height - 2f * s), Offset(i * size.width / 8f + 6f * s, size.height - 8f * s), 2f * s)
-            tankShape(Offset(x - 4f * s, cy + 20f * s), s, Color(0xFF7D8F45), if (on) t else 0f, on)
+            val img = Sprites.get("tank")
+            if (img != null) {
+                val shake = if (on) sin(t * 30f) * 0.6f * s else 0f
+                sprite(img, c + Offset(6f * s, shake), 92f * s)
+                if (on) glowAt(c + Offset(52f * s, -10f * s), (6f + 5f * abs(sin(t * 5f))) * s, Color(0xFFFFB02A), 0.9f)
+            } else tankShape(Offset(x - 4f * s, cy + 20f * s), s, Color(0xFF7D8F45), if (on) t else 0f, on)
         }
         "rocket" -> {
             if (on) {
