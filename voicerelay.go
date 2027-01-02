@@ -249,12 +249,26 @@ func (c *vrConn) run() {
 		for {
 			select {
 			case d := <-c.up:
+				// патч 168: копим мелкие пакеты 40 мс — меньше сообщений для Worker
+				wait := time.After(40 * time.Millisecond)
+			collect:
+				for len(d) < 16000 {
+					select {
+					case x := <-c.up:
+						d = append(d, x...)
+					case <-wait:
+						break collect
+					case <-c.done:
+						break collect
+					}
+				}
 				if write(2, d) != nil {
 					c.close(true)
 					return
 				}
 			case <-c.done:
-				ws.Close() // будит чтение
+				write(8, []byte{0x03, 0xE8})                      // патч 168: закрываемся по правилам
+				ws.SetReadDeadline(time.Now().Add(2 * time.Second)) // ждём ответ Worker, не дольше
 				return
 			}
 		}
@@ -270,10 +284,15 @@ func (c *vrConn) run() {
 				c.note("Worker: " + string(d[2:]))
 			}
 			c.note("Worker закрыл без объяснения")
+			write(8, []byte{0x03, 0xE8})
 			return
 		}
 		if op == 9 {
 			write(10, d)
+			continue
+		}
+		if op == 1 {
+			Logf("📊 Worker %s", d)
 			continue
 		}
 		if op != 2 && op != 0 {

@@ -16,11 +16,23 @@ export default {
       ws.binaryType = 'arraybuffer';
       ws.accept();
       const out = tcp.writable.getWriter();
-      ws.addEventListener('message', (e) => { out.write(new Uint8Array(e.data)).catch((x) => ws.close(1011, ('запись: ' + x.message).slice(0, 40))); });
-      ws.addEventListener('close', () => { tcp.close().catch(() => {}); });
-      tcp.readable.pipeTo(new WritableStream({ write(c) { ws.send(c); } }))
-        .then(() => ws.close(1000, 'сервер закрыл соединение'), (x) => ws.close(1011, ('чтение: ' + x.message).slice(0, 40)))
-        .catch(() => { /* уже закрыт */ });
+      // патч 168: счётчики для журнала Гидры
+      let fromPhone = 0, toServer = 0, fromServer = 0, last = Date.now();
+      const stats = () => {
+        if (Date.now() - last < 2000) return;
+        last = Date.now();
+        try { ws.send(`от телефона ${fromPhone}, серверу ${toServer}, от сервера ${fromServer}`); } catch { /* закрыт */ }
+      };
+      const shut = (code, why) => { try { ws.close(code, why); } catch { /* уже закрыт */ } };
+      ws.addEventListener('message', (e) => {
+        const d = new Uint8Array(e.data);
+        fromPhone += d.length;
+        out.write(d).then(() => { toServer += d.length; }, (x) => shut(1011, ('запись: ' + x.message).slice(0, 40)));
+        stats();
+      });
+      ws.addEventListener('close', () => { shut(1000, 'закрыто'); tcp.close().catch(() => {}); });
+      tcp.readable.pipeTo(new WritableStream({ write(c) { fromServer += c.byteLength; ws.send(c); stats(); } }))
+        .then(() => shut(1000, 'сервер закрыл соединение'), (x) => shut(1011, ('чтение: ' + x.message).slice(0, 40)));
       return new Response(null, { status: 101, webSocket: client });
     }
 
