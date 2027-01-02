@@ -21,6 +21,7 @@ fun adSection(ctx: Context, prefs: Prefs): String {
                 .forEach { sb.append("    окно: $it\n") }
         } catch (t: Throwable) { sb.append("    окна не прочитаны: ${t.javaClass.simpleName}\n") }
     }
+    sb.append("4PDA: ${FourPda.note}\n")
     sb.append(mobile.Mobile.adReport())
     return sb.toString()
 }

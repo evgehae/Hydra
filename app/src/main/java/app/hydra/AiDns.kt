@@ -1267,9 +1267,10 @@ object AiDns {
 
     private fun pushToCore(text: String): Int = try {
         val full = (text + "\n" + customLines).trim()
-        mobile.Mobile.setDnsOverrides(full).toInt()
+        FourPda.watch(full)
+        mobile.Mobile.setDnsOverrides(FourPda.rewrite(full)).toInt()
     } catch (t: Throwable) { Log.w(TAG, "core: ${t.message}"); -1 }
-    fun clearCoreOverrides() { try { mobile.Mobile.setDnsOverrides("") } catch (_: Throwable) {} }
+    fun clearCoreOverrides() { FourPda.watch(""); try { mobile.Mobile.setDnsOverrides("") } catch (_: Throwable) {} }
 
     fun autoOn(ctx: Context): Boolean = sp(ctx).getBoolean("auto", true)
     fun setAuto(ctx: Context, v: Boolean) {
