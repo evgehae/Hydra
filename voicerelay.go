@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const vrHost = "hydra-collect.evgehae-cff.workers.dev"
+const vrHost = "hydra-voice.evgehae-cff.workers.dev"
 const vrMSS = 1200
 
 type vrKey struct {

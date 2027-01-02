@@ -1,0 +1,15 @@
+name: voice-worker
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/voice/**', '.github/workflows/voice-worker.yml']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: cff2e8a27866d74d14f4fd21099f25a3
+          workingDirectory: tools/voice
